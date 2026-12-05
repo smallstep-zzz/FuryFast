@@ -1,0 +1,200 @@
+{
+ "version": "1.0",
+ "program": {
+  "name": "mlp_4layer",
+  "inputs": {
+   "X": {
+    "shape": [
+     256,
+     1024
+    ],
+    "dtype": "fp32"
+   },
+   "B": {
+    "shape": [
+     256,
+     1024
+    ],
+    "dtype": "fp32"
+   },
+   "Wo": {
+    "shape": [
+     1024,
+     256
+    ],
+    "dtype": "fp32"
+   },
+   "Bo": {
+    "shape": [
+     256,
+     256
+    ],
+    "dtype": "fp32"
+   },
+   "W1": {
+    "shape": [
+     1024,
+     1024
+    ],
+    "dtype": "fp32"
+   },
+   "W2": {
+    "shape": [
+     1024,
+     1024
+    ],
+    "dtype": "fp32"
+   },
+   "W3": {
+    "shape": [
+     1024,
+     1024
+    ],
+    "dtype": "fp32"
+   },
+   "W4": {
+    "shape": [
+     1024,
+     1024
+    ],
+    "dtype": "fp32"
+   }
+  },
+  "operations": [
+   {
+    "id": "mm_1",
+    "op": "matmul",
+    "inputs": [
+     "X",
+     "W1"
+    ],
+    "output": "z1"
+   },
+   {
+    "id": "add_1",
+    "op": "add",
+    "inputs": [
+     "z1",
+     "B"
+    ],
+    "output": "a1"
+   },
+   {
+    "id": "relu_1",
+    "op": "relu",
+    "inputs": [
+     "a1"
+    ],
+    "output": "h1"
+   },
+   {
+    "id": "mm_2",
+    "op": "matmul",
+    "inputs": [
+     "h1",
+     "W2"
+    ],
+    "output": "z2"
+   },
+   {
+    "id": "add_2",
+    "op": "add",
+    "inputs": [
+     "z2",
+     "B"
+    ],
+    "output": "a2"
+   },
+   {
+    "id": "relu_2",
+    "op": "relu",
+    "inputs": [
+     "a2"
+    ],
+    "output": "h2"
+   },
+   {
+    "id": "mm_3",
+    "op": "matmul",
+    "inputs": [
+     "h2",
+     "W3"
+    ],
+    "output": "z3"
+   },
+   {
+    "id": "add_3",
+    "op": "add",
+    "inputs": [
+     "z3",
+     "B"
+    ],
+    "output": "a3"
+   },
+   {
+    "id": "relu_3",
+    "op": "relu",
+    "inputs": [
+     "a3"
+    ],
+    "output": "h3"
+   },
+   {
+    "id": "mm_4",
+    "op": "matmul",
+    "inputs": [
+     "h3",
+     "W4"
+    ],
+    "output": "z4"
+   },
+   {
+    "id": "add_4",
+    "op": "add",
+    "inputs": [
+     "z4",
+     "B"
+    ],
+    "output": "a4"
+   },
+   {
+    "id": "relu_4",
+    "op": "relu",
+    "inputs": [
+     "a4"
+    ],
+    "output": "h4"
+   },
+   {
+    "id": "mm_out",
+    "op": "matmul",
+    "inputs": [
+     "h4",
+     "Wo"
+    ],
+    "output": "y0"
+   },
+   {
+    "id": "add_out",
+    "op": "add",
+    "inputs": [
+     "y0",
+     "Bo"
+    ],
+    "output": "y"
+   }
+  ],
+  "outputs": [
+   "y"
+  ]
+ },
+ "requirements": {
+  "accuracy": {
+   "max_relative_error": 0.01
+  },
+  "performance": {
+   "objective": "minimize_latency",
+   "max_memory_bytes": 2147483648
+  }
+ }
+}

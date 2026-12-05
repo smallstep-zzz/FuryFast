@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FuryFast · 발견</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1c2230;--mute:#667085;--line:#d9dde5;--mm:#3b6fd4;--ew:#8a94a6;--ok:#2f9e5b;--warn:#e08a1e;--bad:#c93c3c;--hl:#ffe9a8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:13px/1.45 system-ui,-apple-system,"Apple SD Gothic Neo",sans-serif}
+header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;padding:10px 20px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header h1{font-size:15px;margin:0}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--bad);margin-right:4px}.dot.on{background:var(--ok)}
+.tot b{font-size:15px}.bar{display:inline-block;width:90px;height:8px;background:#e6e9ef;border-radius:4px;vertical-align:middle;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}
+button,select,input{font:inherit}button{border:1px solid var(--line);background:var(--card);border-radius:6px;padding:3px 9px;cursor:pointer}button:hover{background:#eef1f6}button:focus-visible,.blk:focus-visible,tr:focus-visible{outline:2px solid var(--mm);outline-offset:1px}
+input[type=text]{border:1px solid var(--line);border-radius:6px;padding:3px 6px;width:70px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;padding:16px 20px;max-width:1500px;margin:auto}
+@media(max-width:1000px){main{grid-template-columns:1fr}}
+section{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:16px}
+h2{font-size:13px;margin:0 0 8px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}main>*{min-width:0}h2 small{font-weight:400;color:var(--mute)}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;color:var(--mute);font-size:12px;margin:6px 0 0}.legend span::before{content:"";display:inline-block;width:18px;height:10px;margin-right:5px;vertical-align:-1px;border:2px solid var(--ink);background:#dde5f7}
+.legend .s-measured::before{border-style:solid}.legend .s-inferred::before{border-style:dashed}.legend .s-predicted::before{border-style:dotted}.legend .s-fixed::before{border:1px solid #bbb;background:#eee}
+.strip{display:flex;gap:2px;align-items:stretch;min-height:64px}
+.blk{position:relative;min-width:6px;border-radius:4px;background:#dde5f7;border:2px solid var(--ink);overflow:hidden;cursor:pointer;padding:3px 4px;font-size:11px;white-space:nowrap}
+.blk.ew{background:#e6e8ee}.blk.s-measured{border-style:solid}.blk.s-inferred{border-style:dashed}.blk.s-predicted{border-style:dotted}.blk.s-fixed{border:1px solid #bbb}
+.blk .eff{position:absolute;left:0;bottom:0;height:5px;background:var(--ok)}.blk .rest{position:absolute;right:0;bottom:0;height:5px;background:var(--warn)}
+.blk .unc{position:absolute;left:0;bottom:7px;height:3px;background:rgba(0,0,0,.35)}
+.blk .rep{position:absolute;right:2px;top:1px;font-weight:700;color:var(--mm)}
+.blk.hl{background:var(--hl)!important;box-shadow:0 0 0 2px var(--warn)}.blk.sel{box-shadow:0 0 0 3px var(--mm)}.blk.dim{opacity:.35}
+.strip-note{color:var(--mute);font-size:12px;margin-top:6px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.chips button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:5px 6px;border-top:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:500;border-top:0}
+tbody tr{cursor:pointer}tbody tr:hover,tr.on{background:#f0f4ff}
+.tag{display:inline-block;padding:0 6px;border-radius:9px;font-size:11px;border:1px solid var(--line);white-space:nowrap}
+.t-headroom{border-color:var(--warn);color:#9a5b0c}.t-repeat{border-color:var(--mm);color:var(--mm)}.t-replace{border-color:var(--ok);color:var(--ok)}.t-tradeoff{border-color:#8a4fd6;color:#6a35b0}.t-compile{border-color:var(--bad);color:var(--bad)}
+.b-proven{background:#e3f4ea}.b-estimated{background:#fff3df}.b-measured{background:#e0ebff}
+.b-documented{background:#efe6fb}.t-parallel{border-color:#0f8b8d;color:#0f8b8d}
+main[hidden]{display:none}.tabs{display:flex;gap:4px}.tabs button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.gantt{position:relative}.gantt .blk{position:absolute;height:38px}.gantt svg{position:absolute;left:0;top:0;width:100%;pointer-events:none}
+.wk{margin-top:4px;padding:4px 6px;border-left:3px solid var(--ok);background:#f2faf5;font-size:12px}.wk.none{border-color:var(--bad);background:#fdf1f1}
+.wide{grid-column:1/-1}.bad{color:var(--bad)}.mute{color:var(--mute)}.card{border:1px solid var(--line);border-radius:6px;padding:8px;margin-bottom:8px}.card pre{margin:4px 0;white-space:pre-wrap;font-size:11px;color:var(--mute)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px}.kv dt{color:var(--mute)}.kv dd{margin:0}
+.warnbox{background:#fff3df;border:1px solid var(--warn);border-radius:6px;padding:4px 8px;margin:6px 0;font-size:12px}
+textarea{width:100%;height:9em;font:11px monospace}
+</style>
+<header>
+ <h1>FuryFast</h1>
+ <nav class="tabs"><button id="tFind" aria-pressed="true">발견</button><button id="tModels" aria-pressed="false">모델</button><button id="tExp" aria-pressed="false">실험 <span id="expn">0</span></button></nav>
+ <span><span class="dot" id="dot"></span><span id="rev">연결 중</span></span>
+ <span>예제 <select id="ex"><option value="mlp">MLP 4층 (반복)</option><option value="residual">잔차+병렬 가지</option><option value="matmul">행렬곱 1개</option></select></span>
+ <span>허용 오차 <input type="text" id="tol" value="1e-2" aria-label="허용 상대 오차"></span>
+ <span class="tot">전체 <b id="tot">–</b> <span class="mute" id="range"></span></span>
+ <span title="시간 기준으로 측정·추론된 비율">측정 <span class="bar"><i id="mbar" style="width:0"></i></span> <span id="mpct">0%</span></span>
+ <button id="sample" title="화면 확인용 가상 데이터. 실제 NPU 측정이 아닙니다">샘플 측정(가상)</button>
+ <button id="clear">측정 초기화</button>
+ <span title="최근 5분 안에 이 서버를 사용한 에이전트">에이전트 <b id="agents">없음</b></span>
+</header>
+<main id="vFind">
+<div>
+ <section>
+  <h2>시간 띠 <small>폭 = 시간 · 아래 초록 = 이상적 시간 / 주황 = 여유(headroom)</small>
+   <span style="margin-left:auto"><button id="vOrder" aria-pressed="true">실행 순서</button> <button id="vGroup" aria-pressed="false">반복 묶음별</button> <button id="vDag" aria-pressed="false">의존성(Gantt)</button></span></h2>
+  <div class="strip" id="strip" role="list"></div>
+  <div class="legend"><span class="s-measured">측정</span><span class="s-inferred">대표 측정에서 추론</span><span class="s-predicted">예측(구간 있음)</span><span class="s-fixed">고정비용(무시)</span><span>짙은 가로선 = 불확실 폭</span></div>
+  <div class="strip-note" id="banner"></div>
+ </section>
+ <section>
+  <h2>발견 <small>기대 이득 순 · 행을 누르면 띠에서 해당 구간이 강조됩니다</small></h2>
+  <div class="chips" id="chips"></div>
+  <table><thead><tr><th>#</th><th>종류</th><th>내용</th><th>이득(구간)</th><th>근거</th></tr></thead><tbody id="fbody"></tbody></table>
+ </section>
+ <details><summary class="mute">프로그램 JSON / 에이전트가 읽는 컨텍스트</summary>
+  <section><textarea id="prog" aria-label="프로그램 JSON"></textarea> <button id="apply">적용</button><pre id="ctx" class="mute"></pre></section>
+ </details>
+</div>
+<aside>
+ <section><h2>선택 구간</h2><div id="detail" class="mute">띠의 블록이나 발견 행을 선택하세요.</div></section>
+ <section><h2>측정 계획 <small id="plancost"></small></h2><div id="plan"></div>
+  <details><summary class="mute">측정하지 않는 구간</summary><div id="skip" class="mute"></div></details></section>
+ <section><h2>LLM 판단 필요 <small>규칙으로 못 푸는 것만</small></h2><div id="llm"></div></section>
+</aside>
+</main>
+<main id="vModels" hidden><div class="wide"><section><h2>FuryAwesome 모델 <small>선택 → 크기 확인 → 다운로드(SHA-256 검증) → 열기</small></h2>
+ <div id="mlist" class="mute">불러오는 중…</div></section>
+ <section id="minfo" hidden></section></div></main>
+<main id="vExp" hidden><div class="wide"><section><h2>실험 <small>발견을 다른 방식으로 바꿔 컴파일·실측하는 요청. Claude Code·Codex 같은 CLI 에이전트가 MCP 또는 furyfast CLI로 가져가 NPU 서버에서 실행하고 결과를 돌려줍니다. 사람이 복사할 필요가 없습니다.</small></h2>
+ <details><summary class="mute">에이전트 연결 방법 (한 번만)</summary><pre>pip install -e ".[mcp]"   # furyfast, furyfast-mcp 명령 설치
+claude mcp add furyfast -- furyfast-mcp
+codex mcp add furyfast -- furyfast-mcp
+# MCP를 못 쓰는 에이전트: furyfast claim --agent codex / furyfast result E1 --latency-us 80
+# 서버 주소를 바꿨다면 FURYFAST_URL 환경변수</pre></details>
+ <div id="elist" class="mute">아직 계획된 실험이 없습니다. 발견 행의 "실험 계획"을 누르세요.</div></section></div></main>
+<script>
+const $=id=>document.getElementById(id), j=async(u,o)=>{const r=await fetch(u,o);return r.json()};
+const us=s=>s>=1e-3?(s*1e3).toFixed(2)+'ms':(s*1e6).toFixed(1)+'μs', pc=x=>Math.round(x*100)+'%';
+const TYPES={all:'전체',headroom:'여유',repeat:'반복',replace:'대체',tradeoff:'트레이드오프',compile:'컴파일 위험',parallel:'병렬'};
+const SRC={measured:'측정',inferred:'추론',predicted:'예측',fixed:'고정'};
+let D=null,filter='all',view='order',sel=null,hlNodes=[],sample=false;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+async function loadExample(){const p=await j('/examples/'+$('ex').value+'.json');$('prog').value=JSON.stringify(p,null,1);
+  $('tol').value=p.requirements?.accuracy?.max_relative_error??1e-4;await apply()}
+async function apply(){let p;try{p=JSON.parse($('prog').value)}catch(e){$('banner').textContent='JSON 오류: '+e.message;return}
+  await j('/api/program',{method:'POST',body:JSON.stringify(p)});sample=false;sel=null;hlNodes=[];await refresh()}
+async function refresh(){
+  const d=await j('/api/discover?tol='+encodeURIComponent($('tol').value));
+  $('dot').classList.toggle('on',!d.error);
+  if(d.error){$('banner').textContent='분석 불가: '+d.error;return}
+  D=d;$('rev').textContent='rev '+d.revision;render();
+  $('ctx').textContent=JSON.stringify(await j('/api/context'),null,1)}
+function render(){
+  const s=D.summary,t=s.total;$('tot').textContent=us(t.mid);$('range').textContent=`(${us(t.lo)} ~ ${us(t.hi)})`;
+  $('mbar').style.width=pc(s.measured_share);$('mpct').textContent=pc(s.measured_share);
+  $('banner').innerHTML=(sample?'<div class="warnbox">샘플 측정은 화면 확인용 가상 데이터입니다. 실제 NPU 측정이 아닙니다.</div>':'')+
+    `예측만 쓴 구간은 구간(하한~상한)으로 계산합니다. 측정이 쌓일수록 전체 구간이 좁아집니다.`;
+  strip();findings();plan();llm();detail()}
+function gantt(){
+  const C=D.summary.critical_s,H=44,L=Math.max(...D.ops.map(o=>o.lane))+1,pos=o=>[o.start/C*1000,(o.start+o.mid)/C*1000,o.lane*H+19],by=Object.fromEntries(D.ops.map(o=>[o.id,o]));
+  const paths=D.edges.map(e=>{const a=pos(by[e.src]),b=pos(by[e.dst]),m=(a[1]+b[0])/2;
+    return `<path d="M${a[1]} ${a[2]} C${m} ${a[2]} ${m} ${b[2]} ${b[0]} ${b[2]}" fill="none" vector-effect="non-scaling-stroke" stroke="${e.skip?'#e08a1e':'#7a8599'}" stroke-width="${e.skip?2:1.2}" ${e.skip?'stroke-dasharray="5 3"':''}/>`}).join('');
+  $('strip').className='gantt';$('strip').style.height=L*H+'px';
+  $('strip').innerHTML=`<svg viewBox="0 0 1000 ${L*H}" preserveAspectRatio="none" height="${L*H}">${paths}</svg>`+D.ops.map(o=>{
+    const cls=['blk',o.op==='matmul'?'':'ew','s-'+o.source,hlNodes.length?(hlNodes.includes(o.id)?'hl':'dim'):'',sel===o.id?'sel':''].join(' ');
+    return `<div class="${cls}" tabindex="0" data-id="${o.id}" style="left:${o.start/C*100}%;top:${o.lane*H}px;width:max(6px,${o.mid/C*100}%)" title="${esc(o.id)}\n${SRC[o.source]} ${us(o.mid)}\n시작 ${us(o.start)} (의존성만 고려)"><b>${esc(o.id)}</b></div>`}).join('');
+  const sk=D.edges.filter(e=>e.skip).length,pk=D.summary.peak_live;
+  $('banner').innerHTML+=`<div>직렬 합 ${us(D.summary.total.mid)} · 임계경로 ${us(C)} (의존성만 고려한 이상적 겹침, 측정 아님) · 잔차/분기 연결(주황 점선) ${sk}개 · 중간 텐서 최대 보유 ${(pk.bytes/1048576).toFixed(1)}MiB @ ${esc(pk.step)}</div>`}
+function strip(){
+  ['vOrder','vGroup','vDag'].forEach((id,k)=>$(id).setAttribute('aria-pressed',view===['order','group','dag'][k]));
+  $('strip').className='strip';$('strip').style.height='';
+  if(view==='dag'){gantt();document.querySelectorAll('.blk').forEach(b=>{b.onclick=()=>pick(b.dataset.id,[])});return}
+  let items=D.ops.map(o=>({...o,ids:[o.id],n:1,sum:o.mid}));
+  if(view==='group'){const m={};D.ops.forEach(o=>{(m[o.group]??=({...o,ids:[],n:0,sum:0})).ids.push(o.id);m[o.group].n++;m[o.group].sum+=o.mid});items=Object.values(m)}
+  const tot=items.reduce((a,o)=>a+o.sum,0);
+  $('strip').innerHTML=items.map(o=>{const w=Math.max(.7,o.sum/tot*100),unc=Math.min(100,(o.hi-o.lo)/o.mid/.8*100);
+    const cls=['blk',o.op==='matmul'?'':'ew','s-'+o.source,hlNodes.length?(o.ids.some(i=>hlNodes.includes(i))?'hl':'dim'):'',sel&&o.ids.includes(sel)?'sel':''].join(' ');
+    return `<div class="${cls}" role="listitem" tabindex="0" data-id="${o.ids[0]}" style="flex:${w} 1 0" title="${esc(o.ids.join(', '))}\n${SRC[o.source]} ${us(o.mid)} (${us(o.lo)}~${us(o.hi)})\n이상 대비 ${pc(o.efficiency)}">
+      ${o.n>1?`<span class="rep">×${o.n}</span>`:''}<b>${esc(view==='group'?o.op:o.id)}</b><br>${us(view==='group'?o.sum:o.mid)}
+      <i class="unc" style="width:${unc}%"></i><i class="eff" style="width:${o.efficiency*100}%"></i><i class="rest" style="width:${(1-o.efficiency)*100}%;left:${o.efficiency*100}%"></i></div>`}).join('');
+  document.querySelectorAll('.blk').forEach(b=>{b.onclick=()=>pick(b.dataset.id,[]);b.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick(b.dataset.id,[])}}})}
+function findings(){
+  const cnt={all:D.findings.length};D.findings.forEach(f=>cnt[f.type]=(cnt[f.type]||0)+1);
+  $('chips').innerHTML=Object.entries(TYPES).filter(([k])=>cnt[k]).map(([k,v])=>`<button data-k="${k}" aria-pressed="${filter===k}">${v} ${cnt[k]}</button>`).join('');
+  $('chips').querySelectorAll('button').forEach(b=>b.onclick=()=>{filter=b.dataset.k;findings()});
+  const tot=D.summary.total.mid;
+  $('fbody').innerHTML=D.findings.filter(f=>filter==='all'||f.type===filter).map(f=>`<tr tabindex="0" data-id="${f.id}">
+    <td>${f.id}</td><td><span class="tag t-${f.type}">${TYPES[f.type]}</span></td>
+    <td>${esc(f.title)}<div class="mute">${esc(f.detail)}</div>${f.workaround?`<div class="wk ${f.workaround.status==='none'?'none':''}"><b>회피</b> <span class="tag">${{verified:'산술로 검증',documented:'문서화된 사례',none:'없음'}[f.workaround.status]}</span> ${esc(f.workaround.text)}${f.workaround.patch?`<div class="mute">patch ${esc(JSON.stringify(f.workaround.patch))}</div>`:''}<div class="mute">근거: ${esc(f.source)}</div></div>`:''}
+      ${['tradeoff','replace','headroom'].includes(f.type)||f.workaround?.patch?`<button data-plan="${f.id}">실험 계획</button>`:''}</td>
+    <td>${f.save_hi==null?'<span class="mute">–</span>':`${us(f.save_lo)} ~ ${us(f.save_hi)}<div class="mute">전체의 ${pc(f.save_lo/tot)}~${pc(f.save_hi/tot)}</div>`}</td>
+    <td><span class="tag b-${f.basis}">${{proven:'증명',estimated:'추정',measured:'측정 기반',documented:'문서화'}[f.basis]}</span></td></tr>`).join('')||'<tr><td colspan=5 class="mute">해당 발견 없음</td></tr>';
+  $('fbody').querySelectorAll('button[data-plan]').forEach(b=>b.onclick=async e=>{e.stopPropagation();await planExp(b.dataset.plan)});
+  $('fbody').querySelectorAll('tr[data-id]').forEach(r=>{const go=()=>{const f=D.findings.find(x=>x.id===r.dataset.id);pick(f.nodes[0],f.nodes);r.classList.add('on')};r.onclick=go;r.onkeydown=e=>{if(e.key==='Enter')go()}})}
+async function pick(id,nodes){sel=id;hlNodes=nodes.length?nodes:D.ops.filter(o=>o.group===D.ops.find(x=>x.id===id).group).map(o=>o.id);
+  j('/api/select',{method:'POST',body:JSON.stringify({node:id})});render()}
+function detail(){
+  if(!sel){$('detail').innerHTML='<span class="mute">띠의 블록이나 발견 행을 선택하세요.</span>';return}
+  const o=D.ops.find(x=>x.id===sel);
+  $('detail').innerHTML=`<dl class="kv"><dt>연산</dt><dd>${esc(o.id)} · ${o.op} ${JSON.stringify(o.shape)}</dd><dt>같은 모양</dt><dd>${o.count}개</dd>
+   <dt>시간</dt><dd>${us(o.mid)} <span class="mute">(${us(o.lo)}~${us(o.hi)}) · ${SRC[o.source]}</span></dd><dt>전체 비중</dt><dd>${pc(o.share)}</dd>
+   <dt>예측</dt><dd>${us(o.pred)}</dd><dt>이상적(롤라인)</dt><dd>${us(o.ideal)} → 효율 ${pc(o.efficiency)}</dd></dl>
+   <div style="margin-top:8px">측정값(μs) <input type="text" id="mv" placeholder="${(o.mid*1e6).toFixed(1)}"> <button id="mset">입력</button> <button id="mclr">지움</button></div>
+   <div class="mute">${o.count>1?`같은 모양 ${o.count}개에 대표값으로 적용됩니다.`:''}</div>`;
+  $('mset').onclick=()=>measure(sel,parseFloat($('mv').value)/1e6);$('mclr').onclick=()=>measure(sel,null)}
+async function measure(node,v){if(v!==null&&!(v>0))return;await j('/api/measure',{method:'POST',body:JSON.stringify({node,latency_s:v})});await refresh()}
+function plan(){
+  $('plancost').textContent=`계획 ${D.summary.measure_cost_plan_s}s vs 전부 측정 ${D.summary.measure_cost_all_s}s`;
+  $('plan').innerHTML=D.measure_plan.map(p=>`<div class="card"><b>${esc(p.nodes[0])}</b> ${p.nodes.length>1?`<span class="mute">외 ${p.nodes.length-1}개 추론</span>`:''}<div class="mute">${esc(p.reason)} · 비용 ${p.cost_s}s</div>
+    <button data-n="${p.nodes[0]}">이 구간 선택해 측정</button></div>`).join('')||'<span class="mute">추가 측정이 필요한 구간이 없습니다.</span>';
+  $('plan').querySelectorAll('button').forEach(b=>b.onclick=()=>pick(b.dataset.n,[]));
+  $('skip').innerHTML=D.skip.map(p=>`<div>${esc(p.nodes[0])}${p.nodes.length>1?` 외 ${p.nodes.length-1}`:''}: ${esc(p.reason)}</div>`).join('')}
+function llm(){
+  $('llm').innerHTML=D.llm_queue.map((q,i)=>`<div class="card">${esc(q.question)}<pre>${esc(q.context)}</pre><div class="mute">에이전트는 llm_queue 도구로 읽습니다</div></div>`).join('')||'<span class="mute">지금은 판단을 요청할 항목이 없습니다.</span>';
+}
+$('vDag').onclick=()=>{view='dag';render()};$('vOrder').onclick=()=>{view='order';render()};$('vGroup').onclick=()=>{view='group';render()};
+$('tol').onchange=refresh;$('apply').onclick=apply;$('ex').onchange=loadExample;
+$('clear').onclick=async()=>{const b={};D.ops.forEach(o=>b[o.id]=null);await j('/api/measure',{method:'POST',body:JSON.stringify({bulk:b})});sample=false;await refresh()};
+$('sample').onclick=async()=>{const o=D.ops.find(x=>x.op==='matmul');sample=true;await j('/api/measure',{method:'POST',body:JSON.stringify({node:o.id,latency_s:o.pred*2.8})});await refresh()};
+function tab(k){[['Find','vFind'],['Models','vModels'],['Exp','vExp']].forEach(([n,v])=>{$('t'+n).setAttribute('aria-pressed',n===k);$(v).hidden=n!==k});if(k==='Models')models();if(k==='Exp')exps()}
+$('tFind').onclick=()=>tab('Find');$('tModels').onclick=()=>tab('Models');$('tExp').onclick=()=>tab('Exp');
+const mb=n=>n>=1e9?(n/1e9).toFixed(1)+'GB':(n/1e6).toFixed(0)+'MB';
+async function models(){const l=await j('/api/models');if(l.error){$('mlist').textContent='카탈로그를 불러오지 못했습니다: '+l.error;return}
+  $('mlist').innerHTML='<table><thead><tr><th>모델</th><th>용도</th><th>정밀도</th><th>버전</th><th>라이선스</th><th>패키지</th></tr></thead><tbody>'+l.map(m=>`<tr data-sha="${m.sha}" data-name="${esc(m.name)}"><td>${esc(m.name)}<div class="mute">${esc(m.summary)}</div></td><td>${esc(m.category)}</td><td>${esc(m.precision)}</td><td>${esc(m.version)}</td><td>${esc(m.license)}</td>
+   <td class="act">${m.downloaded?'<button data-a="open">열기</button>':'<button data-a="size">크기 확인</button>'}</td></tr>`).join('')+'</tbody></table>';
+  $('mlist').querySelectorAll('button').forEach(b=>b.onclick=()=>mact(b))}
+async function mact(b){const tr=b.closest('tr'),sha=tr.dataset.sha,cell=tr.querySelector('.act'),a=b.dataset.a;
+  if(a==='size'){const r=await j('/api/models/size?sha='+sha);if(r.error){cell.textContent=r.error;return}
+    cell.innerHTML=`${mb(r.bytes)} <button data-a="dl" data-n="${r.bytes}">다운로드</button>`;cell.querySelector('button').onclick=e=>mact(e.target)}
+  else if(a==='dl'){if(!confirm(`${tr.dataset.name} (${mb(+b.dataset.n)})를 huggingface.co 에서 받아 ~/.cache/furyfast/models 에 저장합니다. SHA-256이 카탈로그와 다르면 폐기합니다.`))return;
+    const r=await j('/api/models/download',{method:'POST',body:JSON.stringify({sha})});if(r.error){cell.textContent=r.error;return}
+    const t=setInterval(async()=>{const s=await j('/api/models/status?sha='+sha);cell.textContent=s.state==='running'?`${mb(s.done)} / ${mb(s.total)}`:s.state==='error'?'오류: '+s.error:'완료';
+      if(s.state!=='running'){clearInterval(t);if(s.state==='done')models()}},1000)}
+  else if(a==='open'){const r=await j('/api/models/inspect?sha='+sha);const box=$('minfo');box.hidden=false;
+    if(r.error){box.textContent=r.error;return}const i=r.inner;
+    box.innerHTML=`<h2>${esc(r.name)} <small>${esc(r.release)}</small></h2><dl class="kv"><dt>파일</dt><dd>${r.files}개 · 압축 해제 ${mb(r.bytes)}</dd><dt>대상</dt><dd>${esc(JSON.stringify(r.compat))}</dd><dt>입력</dt><dd>${esc(JSON.stringify(r.io))}</dd>
+      ${i?`<dt>커널(EDF)</dt><dd>${i.kernels}개 · ${mb(i.edf_bytes)}</dd><dt>병렬 설정</dt><dd>${esc(JSON.stringify(i.parallel))}</dd><dt>버킷</dt><dd>${esc(JSON.stringify(i.buckets))}</dd>`:''}</dl>
+      <div class="warnbox">${esc(r.note)}</div><button id="ptrace">공식 trace 측정 요청 만들기</button>
+      ${i?`<details><summary class="mute">커널 목록(EDF 크기 순 상위 ${Math.min(20,i.kernel_list.length)}개) — 크기는 시간이 아닙니다</summary><table><tr><th>커널</th><th>버킷</th><th>EDF</th></tr>${i.kernel_list.slice(0,20).map(k=>`<tr><td>${k.id}</td><td>${esc(k.bucket)}</td><td>${(k.bytes/1024).toFixed(0)}KB</td></tr>`).join('')}</table></details>`:''}`;
+    $('ptrace').onclick=async()=>{await j('/api/experiments/plan',{method:'POST',body:JSON.stringify({package:sha,name:r.name})});await exps();tab('Exp')}}}
+async function planExp(fid){const r=await j('/api/experiments/plan',{method:'POST',body:JSON.stringify({finding:fid,tol:$('tol').value})});if(r.error){alert(r.error);return}await exps();tab('Exp')}
+async function exps(){const l=await j('/api/experiments');$('expn').textContent=l.length;if(!l.length)return;
+  $('elist').innerHTML=l.map(e=>`<div class="card" data-id="${e.id}"><b>${e.id}</b> <span class="tag">${e.kind}</span> ${esc(e.title)} <span class="tag">${e.status==='planned'?'에이전트 대기 중':e.status==='claimed'?'진행 중: '+esc(e.claimed_by):e.status}</span> ${e.verdict?`<b>${esc(e.verdict)}</b>`:''}
+    <div class="mute">${e.finding?'발견 '+e.finding+' · ':''}대상 ${e.nodes.length}개${e.baseline_s?' · 기준 '+us(e.baseline_s)+' (발견 보드의 중간값, 예측일 수 있음)':''}${e.followups.length?' · 후속 실험 '+e.followups.join(', '):''}</div>
+    <details><summary class="mute">요청서 (에이전트가 claim_experiment로 읽는 내용)</summary><pre>${esc(JSON.stringify(e.request,null,1))}</pre></details>
+    ${e.result?`<pre>${esc(JSON.stringify(e.result))}</pre>`:`<details style="margin-top:6px"><summary class="mute">에이전트 없이 직접 입력</summary><label><input type="checkbox" class="ok" checked> 컴파일 성공</label> 시간(μs) <input type="text" class="lat"> 상대오차 <input type="text" class="err"> <button data-r="${e.id}">결과 입력</button><br><textarea class="log" placeholder="컴파일 실패 로그(알려진 실패와 자동 대조)" style="height:3.5em"></textarea></details>`}</div>`).join('');
+  $('elist').querySelectorAll('button[data-r]').forEach(b=>b.onclick=async()=>{const c=b.closest('.card'),ok=c.querySelector('.ok').checked,
+    res=ok?{compile_ok:true,latency_s:parseFloat(c.querySelector('.lat').value)/1e6,rel_error:c.querySelector('.err').value?parseFloat(c.querySelector('.err').value):undefined}:{compile_ok:false,log:c.querySelector('.log').value};
+    if(ok&&!(res.latency_s>0)){alert('시간(μs)을 입력하세요');return}
+    await j('/api/experiments/result',{method:'POST',body:JSON.stringify({id:b.dataset.r,tol:$('tol').value,result:res})});exps()})}
+exps();
+setInterval(async()=>{const c=await j('/api/context');$('agents').textContent=(c.agents||[]).join(', ')||'없음';if(!$('vExp').hidden)exps()},4000);
+loadExample();
+</script>

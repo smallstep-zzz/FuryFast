@@ -1,0 +1,202 @@
+{
+ "version": "1.0",
+ "program": {
+  "name": "residual_parallel",
+  "inputs": {
+   "X": {
+    "shape": [
+     256,
+     1024
+    ],
+    "dtype": "fp32"
+   },
+   "Wq1": {
+    "shape": [
+     1024,
+     1024
+    ],
+    "dtype": "fp32"
+   },
+   "Wk1": {
+    "shape": [
+     1024,
+     1024
+    ],
+    "dtype": "fp32"
+   },
+   "Wq2": {
+    "shape": [
+     1024,
+     1024
+    ],
+    "dtype": "fp32"
+   },
+   "Wk2": {
+    "shape": [
+     1024,
+     1024
+    ],
+    "dtype": "fp32"
+   },
+   "Wq3": {
+    "shape": [
+     1024,
+     1024
+    ],
+    "dtype": "fp32"
+   },
+   "Wk3": {
+    "shape": [
+     1024,
+     1024
+    ],
+    "dtype": "fp32"
+   }
+  },
+  "operations": [
+   {
+    "id": "mm_q1",
+    "op": "matmul",
+    "inputs": [
+     "X",
+     "Wq1"
+    ],
+    "output": "q1"
+   },
+   {
+    "id": "mm_k1",
+    "op": "matmul",
+    "inputs": [
+     "X",
+     "Wk1"
+    ],
+    "output": "k1"
+   },
+   {
+    "id": "add_s1",
+    "op": "add",
+    "inputs": [
+     "q1",
+     "k1"
+    ],
+    "output": "s1"
+   },
+   {
+    "id": "relu_1",
+    "op": "relu",
+    "inputs": [
+     "s1"
+    ],
+    "output": "r1"
+   },
+   {
+    "id": "res_1",
+    "op": "add",
+    "inputs": [
+     "r1",
+     "X"
+    ],
+    "output": "h1"
+   },
+   {
+    "id": "mm_q2",
+    "op": "matmul",
+    "inputs": [
+     "h1",
+     "Wq2"
+    ],
+    "output": "q2"
+   },
+   {
+    "id": "mm_k2",
+    "op": "matmul",
+    "inputs": [
+     "h1",
+     "Wk2"
+    ],
+    "output": "k2"
+   },
+   {
+    "id": "add_s2",
+    "op": "add",
+    "inputs": [
+     "q2",
+     "k2"
+    ],
+    "output": "s2"
+   },
+   {
+    "id": "relu_2",
+    "op": "relu",
+    "inputs": [
+     "s2"
+    ],
+    "output": "r2"
+   },
+   {
+    "id": "res_2",
+    "op": "add",
+    "inputs": [
+     "r2",
+     "h1"
+    ],
+    "output": "h2"
+   },
+   {
+    "id": "mm_q3",
+    "op": "matmul",
+    "inputs": [
+     "h2",
+     "Wq3"
+    ],
+    "output": "q3"
+   },
+   {
+    "id": "mm_k3",
+    "op": "matmul",
+    "inputs": [
+     "h2",
+     "Wk3"
+    ],
+    "output": "k3"
+   },
+   {
+    "id": "add_s3",
+    "op": "add",
+    "inputs": [
+     "q3",
+     "k3"
+    ],
+    "output": "s3"
+   },
+   {
+    "id": "relu_3",
+    "op": "relu",
+    "inputs": [
+     "s3"
+    ],
+    "output": "r3"
+   },
+   {
+    "id": "res_3",
+    "op": "add",
+    "inputs": [
+     "r3",
+     "h2"
+    ],
+    "output": "h3"
+   }
+  ],
+  "outputs": [
+   "h3"
+  ]
+ },
+ "requirements": {
+  "accuracy": {
+   "max_relative_error": 0.01
+  },
+  "performance": {
+   "max_memory_bytes": 2147483648
+  }
+ }
+}

@@ -1,0 +1,5 @@
+{"name": "illustrative-npu", "note": "PLACEHOLDER numbers, not RNGD. Replace with a measured profile.",
+ "hbm_bytes_per_s": 1.0e12,
+ "local_mem_bytes": 131072,
+ "measure_overhead_s": 30,
+ "peak_flops": {"fp32": 4.0e13, "bf16_acc32": 3.0e14, "bf16": 3.0e14}}

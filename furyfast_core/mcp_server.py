@@ -1,0 +1,70 @@
+"""MCP (stdio) server for Claude Code / Codex. Needs the `mcp` package. It is a thin client of the running FuryFast server,
+so the browser, FHA and the agent all see the same state."""
+import json
+
+from mcp.server.fastmcp import FastMCP
+
+from .__main__ import call
+
+mcp = FastMCP("furyfast")
+tj = lambda o: json.dumps(o, ensure_ascii=False)
+
+
+@mcp.tool()
+def get_context(since: int | None = None) -> str:
+    """Current workspace summary (selection, top findings, experiment queue). Pass the last revision to get only 'changed:false' when nothing changed."""
+    return tj(call("/api/context" + (f"?since={since}" if since is not None else "")))
+
+
+@mcp.tool()
+def load_program(path: str) -> str:
+    """Load a program JSON file (semantic IR) into the workspace; resets measurements."""
+    return tj(call("/api/program", json.load(open(path))))
+
+
+@mcp.tool()
+def discover(tol: float = 1e-4, node: str | None = None) -> str:
+    """Findings (bottleneck/repeat/replace/tradeoff/compile risk with reasons and workarounds/parallel), measurement plan. Compact; pass node to also get that op's timing."""
+    d = call(f"/api/discover?tol={tol}")
+    if "error" in d:
+        return tj(d)
+    out = dict(summary=d["summary"], findings=[{k: f.get(k) for k in ("id", "type", "title", "detail", "save_lo", "save_hi", "basis", "nodes", "workaround", "severity")} for f in d["findings"]],
+               measure_plan=d["measure_plan"])
+    if node:
+        out["op"] = next((o for o in d["ops"] if o["id"] == node), None)
+    return tj(out)
+
+
+@mcp.tool()
+def llm_queue(tol: float = 1e-4) -> str:
+    """Only the questions rules cannot settle (tolerance borderline, big headroom with no rule, compile risk with no known workaround), each with a small context and the known workarounds."""
+    return tj(call(f"/api/discover?tol={tol}").get("llm_queue"))
+
+
+@mcp.tool()
+def plan_experiment(finding: str, tol: float = 1e-4) -> str:
+    """Turn a finding id (e.g. 'F3') into experiment request(s) in the queue."""
+    return tj(call("/api/experiments/plan", dict(finding=finding, tol=tol)))
+
+
+@mcp.tool()
+def claim_experiment(agent: str, id: str | None = None) -> str:
+    """Take the next waiting experiment (or a given id). Returns its request: variant, measure settings, guardrails. {'empty': true} if none."""
+    return tj(call("/api/experiments/claim", dict(agent=agent, id=id)))
+
+
+@mcp.tool()
+def submit_result(id: str, agent: str, compile_ok: bool, latency_us: float | None = None, rel_error: float | None = None, log: str = "", tol: float = 1e-4) -> str:
+    """Report an experiment. latency_us covers the experiment's nodes (same scope as baseline_s). On compile failure pass the log: known failures chain to the documented workaround as a follow-up experiment."""
+    res = dict(compile_ok=True, latency_s=latency_us / 1e6, rel_error=rel_error) if compile_ok else dict(compile_ok=False, log=log)
+    return tj(call("/api/experiments/result", dict(id=id, agent=agent, tol=tol, result=res)))
+
+
+@mcp.tool()
+def agent_contract() -> str:
+    """Workflow and rules an agent must follow when using FuryFast."""
+    return tj(call("/api/agent-contract"))
+
+
+if __name__ == "__main__":
+    mcp.run()

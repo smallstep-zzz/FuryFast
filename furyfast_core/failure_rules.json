@@ -1,0 +1,17 @@
+[
+ {"id": "local-mem", "title": "로컬 메모리 초과", "kind": "proven",
+  "source": "타일 작업 집합 = (tm*tk + tk*tn)*바이트 + tm*tn*4 를 하드웨어 프로필의 local_mem_bytes와 비교 (프로필은 임시 값)"},
+ {"id": "tile-pad", "title": "타일 패딩 낭비", "kind": "proven",
+  "source": "치수가 타일의 배수가 아니면 마지막 타일이 채워지지 않음 (산술)"},
+ {"id": "fp32-default-cast", "title": "FP32 기본 컴파일 옵션의 정밀도 손실", "kind": "documented",
+  "source": "FuryNo5 docs/CATALOG_L2_FAILURE_REPAIR.md 1항: FP32 입력 8×32·32×16 matmul, 기본 옵션 최대 절대 오차 0.0370, 옵션 변경 후 2.86e-6",
+  "fix": "컴파일 옵션 implicit_type_casting=False, implicit_type_casting_all_activation=False. BF16에는 적용하지 않음(같은 문서: 선별 14개 중 7개 준비 실패)"},
+ {"id": "fp32-fused-cover", "title": "FP32 융합 contraction의 범위 덮기 실패 가능", "kind": "documented",
+  "source": "FuryNo5 docs/DECISION_AND_SAM_BOUNDARIES_20261113.md: 40·48 토큰 attention에서 'Fail to cover valid range', 8 토큰은 통과. 관측 사례 2건이라 조건은 추정",
+  "signature": "Fail to cover valid range",
+  "fix": "짧고 불규칙한 contraction 축을 2의 거듭제곱으로 패딩해 계산하고 결과를 잘라냄 (문서의 선택 경로)"},
+ {"id": "fp32-strict-conv", "title": "엄격 FP32 convolution 컴파일 거부", "kind": "documented",
+  "source": "FuryNo5 docs/CATALOG_L2_FAILURE_REPAIR.md: 'TensorOperation must not have non-tile operations'",
+  "signature": "TensorOperation must not have non-tile operations",
+  "fix": "공개 PyTorch 패딩·슬라이스·패치 matmul·재조립으로 대체 (문서의 선택 경로)"}
+]

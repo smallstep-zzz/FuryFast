@@ -1,0 +1,7 @@
+{"version": "1.0",
+ "program": {"name": "matrix_multiply",
+  "inputs": {"A": {"shape": [512, 1024], "dtype": "fp32"}, "B": {"shape": [1024, 512], "dtype": "fp32"}},
+  "operations": [{"id": "matmul_1", "op": "matmul", "inputs": ["A", "B"], "output": "C", "attributes": {}}],
+  "outputs": ["C"]},
+ "requirements": {"accuracy": {"max_relative_error": 0.0001},
+  "performance": {"objective": "minimize_latency", "max_memory_bytes": 2147483648}}}
