@@ -8,7 +8,7 @@ from urllib.parse import urlparse, parse_qs
 from .analyze import analyze
 from .discover import discover
 from .ir import IRError
-from . import experiments as X, models as M
+from . import calibrate as C, experiments as X, models as M
 from .optimize import candidates, select
 
 TOOLS = [  # name, summary, needs LLM?
@@ -18,8 +18,8 @@ TOOLS = [  # name, summary, needs LLM?
     ("choose_strategy", "pick between Pareto points or propose new strategies", True),
 ]
 HW = json.loads(files(__package__).joinpath("hardware.json").read_text())
-S = dict(rev=0, prog=None, sel=None, meas={}, agents={}, decisions={}, profiles={})
-SAVED = ("rev", "prog", "meas", "decisions", "profiles")
+S = dict(rev=0, prog=None, sel=None, meas={}, agents={}, decisions={}, profiles={}, ledger=[])
+SAVED = ("rev", "prog", "meas", "decisions", "profiles", "ledger")
 CONTRACT = dict(
     workflow=["get_context(since) 로 변경만 읽기", "claim_experiment() 로 대기 중인 실험 한 개 가져오기", "요청서의 variant·measure·guardrails 대로 NPU 서버에서 실행", "submit_result() 로 결과 반환(컴파일 실패면 log 포함)", "llm_queue() 의 항목만 판단하고, 규칙으로 풀리는 것은 직접 처리하지 않기"],
     rules=["예측·스케줄 값을 측정값으로 보고하지 않는다", "첫 호출은 통계에서 제외", "공유 서버는 FuryFriends(fury run 공유 모드)로 한 번에 하나, 독점 -x 금지", "NPU는 합의된 장치만 쓰고 장치 옵션을 명시해 로그로 확인", "수치 검사 실패 시 기존 유지"],
@@ -67,7 +67,7 @@ def context(since):
     if since is not None and since == S["rev"]:
         return dict(revision=S["rev"], changed=False)
     f = analyze(S["prog"], HW) if S["prog"] else []
-    d = discover(S["prog"], HW, S["meas"], 1e-4, S["decisions"]) if S["prog"] and not any(x["severity"] == "error" for x in f) else None
+    d = discover(S["prog"], HW, S["meas"], 1e-4, S["decisions"], S["ledger"]) if S["prog"] and not any(x["severity"] == "error" for x in f) else None
     return dict(revision=S["rev"], changed=True, selection=S["sel"],
                 summary=dict(findings=len(f), errors=sum(x["severity"] == "error" for x in f)),
                 discovery=d and dict(top=[x["title"] for x in d["findings"][:3]], llm=len(d["llm_queue"]), measured_share=round(d["summary"]["measured_share"], 2)),
@@ -116,7 +116,7 @@ class H(BaseHTTPRequestHandler):
             self._send(json.loads(files(__package__).joinpath(u.path[1:]).read_text()))
         elif u.path == "/api/discover" and S["prog"]:
             try:
-                self._send(dict(discover(S["prog"], HW, S["meas"], float(q.get("tol", ["1e-4"])[0]), S["decisions"]), revision=S["rev"], selection=S["sel"]))
+                self._send(dict(discover(S["prog"], HW, S["meas"], float(q.get("tol", ["1e-4"])[0]), S["decisions"], S["ledger"]), revision=S["rev"], selection=S["sel"]))
             except (IRError, KeyError, ValueError) as e:  # invalid program from the editor
                 self._send(dict(error=str(e)), 400)
         elif u.path == "/api/context":
@@ -135,6 +135,8 @@ class H(BaseHTTPRequestHandler):
         elif u.path == "/api/experiments":
             st = q.get("status", [None])[0]
             self._send([e for e in X.STORE.values() if st in (None, e["status"])])
+        elif u.path == "/api/ledger":
+            self._send(S["ledger"])
         elif u.path == "/api/program":
             self._send(S["prog"] or dict(empty=True))
         elif u.path == "/api/agent-contract":
@@ -158,6 +160,13 @@ class H(BaseHTTPRequestHandler):
                 elif isinstance(v, (int, float)) and v > 0:
                     S["meas"][k] = v
             _bump(); self._send(dict(revision=S["rev"], measured=len(S["meas"])))
+        elif self.path == "/api/ledger":     # earlier matmul measurements: {"records":[{m,k,n,precision?,tile?,latency_s,source}]}
+            rec = [r for r in body["records"] if C.valid(r)]
+            if len(rec) != len(body["records"]):
+                raise ValueError("m,k,n 정수, latency_s>0, 알려진 precision 필요")
+            S["ledger"].extend(dict(r, at=time.time()) for r in rec)
+            del S["ledger"][:-5000]
+            _bump(); self._send(dict(records=len(S["ledger"])))
         elif self.path == "/api/models/download":
             self._send(M.start_download(body["sha"]))
         elif self.path == "/api/experiments/plan":
@@ -165,7 +174,7 @@ class H(BaseHTTPRequestHandler):
                 r = [X.plan_package(body["package"], body.get("name", ""))]; save()
                 self._send(r)
             else:
-                d = discover(S["prog"], HW, S["meas"], float(body.get("tol", 1e-4)))
+                d = discover(S["prog"], HW, S["meas"], float(body.get("tol", 1e-4)), None, S["ledger"])
                 f = next(x for x in d["findings"] if x["id"] == body["finding"])
                 r = X.plan(f, d["ops"]); save()
                 self._send(r)

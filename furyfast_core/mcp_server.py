@@ -79,6 +79,12 @@ def submit_device_profile(target: str, path: str) -> str:
 
 
 @mcp.tool()
+def submit_ledger(path: str) -> str:
+    """Earlier matmul measurements (JSON list of {m,k,n,precision?,tile?,latency_s,source}). Unmeasured matmuls are then predicted from the same-regime neighbours with their spread as the interval."""
+    return tj(call("/api/ledger", dict(records=json.load(open(path)))))
+
+
+@mcp.tool()
 def agent_contract() -> str:
     """Workflow and rules an agent must follow when using FuryFast."""
     return tj(call("/api/agent-contract"))

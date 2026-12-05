@@ -29,6 +29,7 @@ def main(argv=None):
     k = sub.add_parser("claim", help="대기 중인 실험 하나 가져오기"); k.add_argument("--agent", default="cli"); k.add_argument("--id")
     m = sub.add_parser("measure", help="연산별 측정값(μs) 입력: furyfast measure mm_1=80 mm_2=79"); m.add_argument("pairs", nargs="+")
     dc = sub.add_parser("decide", help="llm-queue 항목에 대한 판단 기록"); dc.add_argument("key"); dc.add_argument("decision"); dc.add_argument("--reason", default=""); dc.add_argument("--agent", default="cli")
+    lg = sub.add_parser("ledger", help="이전 행렬곱 실측 JSON 목록 등록"); lg.add_argument("file")
     pf = sub.add_parser("profile", help="FuryNo5 device-profile JSON 등록"); pf.add_argument("target"); pf.add_argument("file")
     r = sub.add_parser("result", help="실험 결과 제출"); r.add_argument("id"); r.add_argument("--agent", default="cli"); r.add_argument("--tol", default="1e-4")
     r.add_argument("--latency-us", type=float); r.add_argument("--rel-error", type=float); r.add_argument("--compile-failed", action="store_true"); r.add_argument("--log", default="")
@@ -43,6 +44,7 @@ def main(argv=None):
            "experiments": lambda: call("/api/experiments" + (f"?status={a.status}" if a.status else "")),
            "measure": lambda: call("/api/measure", dict(bulk={k: float(v) / 1e6 for k, v in (x.split("=") for x in a.pairs)})),
            "decide": lambda: call("/api/decisions", dict(key=a.key, decision=a.decision, reason=a.reason, agent=a.agent)),
+           "ledger": lambda: call("/api/ledger", dict(records=json.load(open(a.file)))),
            "profile": lambda: call("/api/profile", dict(target=a.target, profile=json.load(open(a.file)))),
            "claim": lambda: call("/api/experiments/claim", dict(agent=a.agent, id=a.id)),
            "result": lambda: call("/api/experiments/result", dict(id=a.id, agent=a.agent, tol=a.tol, result=(
