@@ -11,7 +11,7 @@ URL = os.environ.get("FURYFAST_URL", "http://127.0.0.1:18931")
 
 
 def call(path, body=None):
-    req = ur.Request(URL + path, None if body is None else json.dumps(body).encode())
+    req = ur.Request(URL + path, None if body is None else json.dumps(body).encode(), {"X-FuryFast": "1"})
     try:
         return json.load(ur.urlopen(req, timeout=60))
     except ur.HTTPError as e:
@@ -27,6 +27,9 @@ def main(argv=None):
     sub.add_parser("llm-queue", help="LLM 판단이 필요한 항목").add_argument("--tol", default="1e-4")
     e = sub.add_parser("experiments"); e.add_argument("--status")
     k = sub.add_parser("claim", help="대기 중인 실험 하나 가져오기"); k.add_argument("--agent", default="cli"); k.add_argument("--id")
+    m = sub.add_parser("measure", help="연산별 측정값(μs) 입력: furyfast measure mm_1=80 mm_2=79"); m.add_argument("pairs", nargs="+")
+    dc = sub.add_parser("decide", help="llm-queue 항목에 대한 판단 기록"); dc.add_argument("key"); dc.add_argument("decision"); dc.add_argument("--reason", default=""); dc.add_argument("--agent", default="cli")
+    pf = sub.add_parser("profile", help="FuryNo5 device-profile JSON 등록"); pf.add_argument("target"); pf.add_argument("file")
     r = sub.add_parser("result", help="실험 결과 제출"); r.add_argument("id"); r.add_argument("--agent", default="cli"); r.add_argument("--tol", default="1e-4")
     r.add_argument("--latency-us", type=float); r.add_argument("--rel-error", type=float); r.add_argument("--compile-failed", action="store_true"); r.add_argument("--log", default="")
     a = p.parse_args(argv)
@@ -38,6 +41,9 @@ def main(argv=None):
     out = {"context": lambda: call("/api/context" + (f"?since={a.since}" if a.since is not None else "")),
            "discover": lambda: call(f"/api/discover?tol={a.tol}"), "llm-queue": lambda: call(f"/api/discover?tol={a.tol}").get("llm_queue"),
            "experiments": lambda: call("/api/experiments" + (f"?status={a.status}" if a.status else "")),
+           "measure": lambda: call("/api/measure", dict(bulk={k: float(v) / 1e6 for k, v in (x.split("=") for x in a.pairs)})),
+           "decide": lambda: call("/api/decisions", dict(key=a.key, decision=a.decision, reason=a.reason, agent=a.agent)),
+           "profile": lambda: call("/api/profile", dict(target=a.target, profile=json.load(open(a.file)))),
            "claim": lambda: call("/api/experiments/claim", dict(agent=a.agent, id=a.id)),
            "result": lambda: call("/api/experiments/result", dict(id=a.id, agent=a.agent, tol=a.tol, result=(
                dict(compile_ok=False, log=a.log) if a.compile_failed else dict(compile_ok=True, latency_s=a.latency_us / 1e6, rel_error=a.rel_error))))}[a.cmd]()

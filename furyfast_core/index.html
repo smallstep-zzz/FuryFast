@@ -86,7 +86,7 @@ codex mcp add furyfast -- furyfast-mcp
 # 서버 주소를 바꿨다면 FURYFAST_URL 환경변수</pre></details>
  <div id="elist" class="mute">아직 계획된 실험이 없습니다. 발견 행의 "실험 계획"을 누르세요.</div></section></div></main>
 <script>
-const $=id=>document.getElementById(id), j=async(u,o)=>{const r=await fetch(u,o);return r.json()};
+const $=id=>document.getElementById(id), j=async(u,o)=>{const r=await fetch(u,o&&{...o,headers:{'X-FuryFast':'1'}});return r.json()};
 const us=s=>s>=1e-3?(s*1e3).toFixed(2)+'ms':(s*1e6).toFixed(1)+'μs', pc=x=>Math.round(x*100)+'%';
 const TYPES={all:'전체',headroom:'여유',repeat:'반복',replace:'대체',tradeoff:'트레이드오프',compile:'컴파일 위험',parallel:'병렬'};
 const SRC={measured:'측정',inferred:'추론',predicted:'예측',fixed:'고정'};
@@ -164,7 +164,7 @@ function plan(){
   $('plan').querySelectorAll('button').forEach(b=>b.onclick=()=>pick(b.dataset.n,[]));
   $('skip').innerHTML=D.skip.map(p=>`<div>${esc(p.nodes[0])}${p.nodes.length>1?` 외 ${p.nodes.length-1}`:''}: ${esc(p.reason)}</div>`).join('')}
 function llm(){
-  $('llm').innerHTML=D.llm_queue.map((q,i)=>`<div class="card">${esc(q.question)}<pre>${esc(q.context)}</pre><div class="mute">에이전트는 llm_queue 도구로 읽습니다</div></div>`).join('')||'<span class="mute">지금은 판단을 요청할 항목이 없습니다.</span>';
+  $('llm').innerHTML=D.llm_queue.map((q,i)=>q.decision?`<div class="card" style="opacity:.7"><s>${esc(q.question)}</s><div><b>결정: ${esc(q.decision.decision)}</b> <span class="mute">(${esc(q.decision.agent)}) ${esc(q.decision.reason)}</span></div></div>`:`<div class="card">${esc(q.question)}<pre>${esc(q.context)}</pre><div class="mute">key ${q.key}</div><div class="mute">에이전트는 llm_queue 도구로 읽습니다</div></div>`).join('')||'<span class="mute">지금은 판단을 요청할 항목이 없습니다.</span>';
 }
 $('vDag').onclick=()=>{view='dag';render()};$('vOrder').onclick=()=>{view='order';render()};$('vGroup').onclick=()=>{view='group';render()};
 $('tol').onchange=refresh;$('apply').onclick=apply;$('ex').onchange=loadExample;
@@ -189,6 +189,7 @@ async function mact(b){const tr=b.closest('tr'),sha=tr.dataset.sha,cell=tr.query
     box.innerHTML=`<h2>${esc(r.name)} <small>${esc(r.release)}</small></h2><dl class="kv"><dt>파일</dt><dd>${r.files}개 · 압축 해제 ${mb(r.bytes)}</dd><dt>대상</dt><dd>${esc(JSON.stringify(r.compat))}</dd><dt>입력</dt><dd>${esc(JSON.stringify(r.io))}</dd>
       ${i?`<dt>커널(EDF)</dt><dd>${i.kernels}개 · ${mb(i.edf_bytes)}</dd><dt>병렬 설정</dt><dd>${esc(JSON.stringify(i.parallel))}</dd><dt>버킷</dt><dd>${esc(JSON.stringify(i.buckets))}</dd>`:''}</dl>
       <div class="warnbox">${esc(r.note)}</div><button id="ptrace">공식 trace 측정 요청 만들기</button>
+      ${r.profile?`<h2 style="margin-top:10px">공식 trace 시간 창 <small>${esc(r.profile.scope||'')}</small></h2><div>장치 점유 ${(r.profile.device_busy_us/1000).toFixed(2)}ms · 시간 창 ${r.profile.task_windows_total??'?'}개</div><table><tr><th>창</th><th>시간</th><th>비중</th><th>Task</th></tr>${r.profile.hotspots.slice(0,8).map(h=>`<tr><td>${esc(h.id)}</td><td>${(h.device_us/1000).toFixed(3)}ms</td><td>${h.busy_percent}%</td><td>${h.task_events}</td></tr>`).join('')}</table><div class="warnbox">시간 창은 연산이나 커널이 아닙니다(연산 귀속: ${esc(r.profile.operator_attribution||'미확인')}).</div>`:''}
       ${i?`<details><summary class="mute">커널 목록(EDF 크기 순 상위 ${Math.min(20,i.kernel_list.length)}개) — 크기는 시간이 아닙니다</summary><table><tr><th>커널</th><th>버킷</th><th>EDF</th></tr>${i.kernel_list.slice(0,20).map(k=>`<tr><td>${k.id}</td><td>${esc(k.bucket)}</td><td>${(k.bytes/1024).toFixed(0)}KB</td></tr>`).join('')}</table></details>`:''}`;
     $('ptrace').onclick=async()=>{await j('/api/experiments/plan',{method:'POST',body:JSON.stringify({package:sha,name:r.name})});await exps();tab('Exp')}}}
 async function planExp(fid){const r=await j('/api/experiments/plan',{method:'POST',body:JSON.stringify({finding:fid,tol:$('tol').value})});if(r.error){alert(r.error);return}await exps();tab('Exp')}
@@ -203,5 +204,6 @@ async function exps(){const l=await j('/api/experiments');$('expn').textContent=
     await j('/api/experiments/result',{method:'POST',body:JSON.stringify({id:b.dataset.r,tol:$('tol').value,result:res})});exps()})}
 exps();
 setInterval(async()=>{const c=await j('/api/context');$('agents').textContent=(c.agents||[]).join(', ')||'없음';if(!$('vExp').hidden)exps()},4000);
-loadExample();
+(async()=>{const p=await j('/api/program');   // keep the server's program, measurements and decisions across page loads
+  if(p.empty)return loadExample();$('prog').value=JSON.stringify(p,null,1);$('tol').value=p.requirements?.accuracy?.max_relative_error??1e-4;await refresh()})();
 </script>

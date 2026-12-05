@@ -1,5 +1,7 @@
 """Discovery engine: per-op time with provenance + uncertainty, then findings, a measurement plan and an LLM queue.
 Rules only; nothing here calls an LLM. Numbers are predicted unless a measurement was given."""
+import hashlib
+
 from .ir import load, nbytes
 from .optimize import BASE, PRECISIONS, TILES, compile_risk, ideal_s, op_cost
 from .risks import RULES, check
@@ -10,7 +12,7 @@ SPREAD = {"matmul": 0.4, "other": 0.25}   # shortcut: assumed prediction error, 
 ELEMENTWISE = ("add", "relu")
 
 
-def discover(src, hw, meas, tol):
+def discover(src, hw, meas, tol, decisions=None):
     prog, T = load(src)
     ops = prog["program"]["operations"]
     base = prog.get("strategy", BASE)
@@ -170,6 +172,9 @@ def discover(src, hw, meas, tol):
              if src_f["type"] in ("headroom", "compile") and f["type"] == "compile" and f["workaround"]["patch"] and set(f["nodes"]) & set(src_f["nodes"])]
         if w:
             q["context"] += " | 알려진 회피법: " + "; ".join(w)
+    for q in Q:                                        # stable key (finding ids shift as measurements arrive)
+        q["key"] = hashlib.sha1(q["question"].encode()).hexdigest()[:8]
+        q["decision"] = (decisions or {}).get(q["key"])
     plan, skip = [], []
     for g in glist:
         e, n = rep(g), len(g)
@@ -183,7 +188,7 @@ def discover(src, hw, meas, tol):
             skip.append(dict(nodes=names, reason={"measured": "이미 측정됨", "inferred": "대표 측정에서 추론", "fixed": f"전체의 {e['share']*n:.0%}: 고정비용으로 처리"}[e["source"]]))
     plan.sort(key=lambda p: -p["value"])
     return dict(
-        summary=dict(total=dict(lo=tlo, mid=tmid, hi=thi), critical_s=critical, peak_live=dict(bytes=live[peak], step=ops[peak]["id"]), n_ops=len(ops), n_findings=len(F), n_llm=len(Q),
+        summary=dict(total=dict(lo=tlo, mid=tmid, hi=thi), critical_s=critical, peak_live=dict(bytes=live[peak], step=ops[peak]["id"]), n_ops=len(ops), n_findings=len(F), n_llm=sum(q["decision"] is None for q in Q),
                      measured_share=sum(e["mid"] for e in est.values() if e["source"] in ("measured", "inferred")) / tmid,
                      measure_cost_plan_s=len(plan) * hw["measure_overhead_s"], measure_cost_all_s=len(ops) * hw["measure_overhead_s"]),
         ops=list(est.values()), edges=edges, findings=F, llm_queue=Q, measure_plan=plan, skip=skip)

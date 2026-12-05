@@ -1,5 +1,6 @@
 """Agent workspace API (stdlib). Small incremental context instead of screenshots; tools found by search."""
-import json, time
+import json, os, time
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from importlib.resources import files
 from urllib.parse import urlparse, parse_qs
@@ -17,21 +18,56 @@ TOOLS = [  # name, summary, needs LLM?
     ("choose_strategy", "pick between Pareto points or propose new strategies", True),
 ]
 HW = json.loads(files(__package__).joinpath("hardware.json").read_text())
-S = dict(rev=0, prog=None, sel=None, meas={}, agents={})
+S = dict(rev=0, prog=None, sel=None, meas={}, agents={}, decisions={}, profiles={})
+SAVED = ("rev", "prog", "meas", "decisions", "profiles")
 CONTRACT = dict(
     workflow=["get_context(since) 로 변경만 읽기", "claim_experiment() 로 대기 중인 실험 한 개 가져오기", "요청서의 variant·measure·guardrails 대로 NPU 서버에서 실행", "submit_result() 로 결과 반환(컴파일 실패면 log 포함)", "llm_queue() 의 항목만 판단하고, 규칙으로 풀리는 것은 직접 처리하지 않기"],
-    rules=["예측·스케줄 값을 측정값으로 보고하지 않는다", "첫 호출은 통계에서 제외", "공유 서버는 fury run 공유 모드로 한 번에 하나", "수치 검사 실패 시 기존 유지"])
+    rules=["예측·스케줄 값을 측정값으로 보고하지 않는다", "첫 호출은 통계에서 제외", "공유 서버는 FuryFriends(fury run 공유 모드)로 한 번에 하나, 독점 -x 금지", "NPU는 합의된 장치만 쓰고 장치 옵션을 명시해 로그로 확인", "수치 검사 실패 시 기존 유지"],
+    playbook={  # which existing tool does what, per experiment kind; entry points are FuryNo5's, not re-implemented here
+        "strategy": "변형 전략을 적용해 컴파일·실행하고 제한 시간 내 latency와 rel_error를 submit_result로 보고",
+        "compile_options": "request.variant.compiler_options로 단일 커널을 먼저 재현(python -m tplmachine.compile_recipe ... --key K)한 뒤 전체 실행",
+        "tcl_partial": "융합 구간만 FuryNo5 TCL 경로로 컴파일. 번역/컴파일 실패 로그는 그대로 submit_result(log=...)",
+        "tcl_whole": "해당 구간 전체를 한 TCL로 컴파일·실행. 수치는 독립 CPU 기준과 비교",
+        "workaround": "알려진 실패의 문서화된 회피법(request.variant.fix)을 적용해 같은 입력으로 재시도",
+        "package_trace": "공식 profiler trace 수집 후 python -m tplmachine.inspector.profiling trace.json --output hotspots.json, 결과를 submit_device_profile(target=package sha256)로 등록",
+        "furiosa-opt": "python -m tplmachine capture ... 로 compile 진단·schedule·vISA를 보존하고 로그를 submit_result에 넣는다(신뢰한 프로젝트에만 --allow-build-scripts)"})
+
+
+def _state_path():
+    return Path(os.environ.get("FURYFAST_STATE") or Path.home() / ".cache" / "furyfast" / "state.json")
 
 
 def _bump():
     S["rev"] += 1
+    save()
+
+
+def save():
+    """Atomic write so a crash never leaves a half-written state file."""
+    p = _state_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(dict({k: S[k] for k in SAVED}, experiments=X.STORE), ensure_ascii=False))
+    tmp.replace(p)
+
+
+def load_state(keep_program=None):
+    """Restore the last session; a different program name starts clean."""
+    try:
+        d = json.loads(_state_path().read_text())
+    except (OSError, ValueError):
+        return
+    if keep_program and (d.get("prog") or {}).get("program", {}).get("name") != keep_program.get("program", {}).get("name"):
+        return
+    S.update({k: d[k] for k in SAVED if k in d})
+    X.STORE.clear(); X.STORE.update(d.get("experiments", {}))
 
 
 def context(since):
     if since is not None and since == S["rev"]:
         return dict(revision=S["rev"], changed=False)
     f = analyze(S["prog"], HW) if S["prog"] else []
-    d = discover(S["prog"], HW, S["meas"], 1e-4) if S["prog"] and not any(x["severity"] == "error" for x in f) else None
+    d = discover(S["prog"], HW, S["meas"], 1e-4, S["decisions"]) if S["prog"] and not any(x["severity"] == "error" for x in f) else None
     return dict(revision=S["rev"], changed=True, selection=S["sel"],
                 summary=dict(findings=len(f), errors=sum(x["severity"] == "error" for x in f)),
                 discovery=d and dict(top=[x["title"] for x in d["findings"][:3]], llm=len(d["llm_queue"]), measured_share=round(d["summary"]["measured_share"], 2)),
@@ -52,7 +88,19 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         self._guard(self._post)
 
+    def _allowed(self):
+        """Local-only API: Host must be loopback (blocks DNS rebinding); POST needs a custom header, which forces a CORS
+        preflight that this server never answers (blocks cross-site form/fetch posts)."""
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+        origin = self.headers.get("Origin")
+        if host not in ("127.0.0.1", "localhost") or (origin and not origin.startswith(("http://127.0.0.1", "http://localhost"))):
+            return False
+        return self.command == "GET" or self.headers.get("X-FuryFast") == "1"
+
     def _guard(self, fn):
+        if not self._allowed():
+            self._send(dict(error="forbidden: local requests only (POST needs X-FuryFast: 1)"), 403)
+            return
         try:
             fn()
         except (KeyError, ValueError, OSError) as e:  # bad request or network/disk problem
@@ -68,7 +116,7 @@ class H(BaseHTTPRequestHandler):
             self._send(json.loads(files(__package__).joinpath(u.path[1:]).read_text()))
         elif u.path == "/api/discover" and S["prog"]:
             try:
-                self._send(dict(discover(S["prog"], HW, S["meas"], float(q.get("tol", ["1e-4"])[0])), revision=S["rev"], selection=S["sel"]))
+                self._send(dict(discover(S["prog"], HW, S["meas"], float(q.get("tol", ["1e-4"])[0]), S["decisions"]), revision=S["rev"], selection=S["sel"]))
             except (IRError, KeyError, ValueError) as e:  # invalid program from the editor
                 self._send(dict(error=str(e)), 400)
         elif u.path == "/api/context":
@@ -83,10 +131,12 @@ class H(BaseHTTPRequestHandler):
         elif u.path == "/api/models/status":
             self._send(M.JOBS.get(q["sha"][0], dict(state="idle")))
         elif u.path == "/api/models/inspect":
-            self._send(M.inspect(q["sha"][0]))
+            self._send(dict(M.inspect(q["sha"][0]), profile=S["profiles"].get(q["sha"][0])))
         elif u.path == "/api/experiments":
             st = q.get("status", [None])[0]
             self._send([e for e in X.STORE.values() if st in (None, e["status"])])
+        elif u.path == "/api/program":
+            self._send(S["prog"] or dict(empty=True))
         elif u.path == "/api/agent-contract":
             self._send(CONTRACT)
         elif u.path == "/api/analysis" and S["prog"]:
@@ -100,7 +150,7 @@ class H(BaseHTTPRequestHandler):
     def _post(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         if self.path == "/api/program":
-            S["prog"] = body; S["sel"] = None; S["meas"] = {}; _bump(); self._send(dict(revision=S["rev"]))
+            S["prog"] = body; S["sel"] = None; S["meas"] = {}; S["decisions"] = {}; _bump(); self._send(dict(revision=S["rev"]))
         elif self.path == "/api/measure":  # {"node": id, "latency_s": x|null} or {"bulk": {id: x}}
             for k, v in (body.get("bulk") or {body.get("node"): body.get("latency_s")}).items():
                 if v is None:
@@ -112,17 +162,30 @@ class H(BaseHTTPRequestHandler):
             self._send(M.start_download(body["sha"]))
         elif self.path == "/api/experiments/plan":
             if body.get("package"):
-                self._send([X.plan_package(body["package"], body.get("name", ""))])
+                r = [X.plan_package(body["package"], body.get("name", ""))]; save()
+                self._send(r)
             else:
                 d = discover(S["prog"], HW, S["meas"], float(body.get("tol", 1e-4)))
                 f = next(x for x in d["findings"] if x["id"] == body["finding"])
-                self._send(X.plan(f, d["ops"]))
+                r = X.plan(f, d["ops"]); save()
+                self._send(r)
+        elif self.path == "/api/decisions":   # an agent's answer to an llm_queue item
+            S["agents"][body.get("agent", "agent")] = time.time()
+            S["decisions"][body["key"]] = dict(agent=body.get("agent", "agent"), decision=str(body["decision"])[:200], reason=str(body.get("reason", ""))[:1000], at=time.time())
+            _bump(); self._send(S["decisions"][body["key"]])
+        elif self.path == "/api/profile":     # FuryNo5 furyfast.device-profile.v1 for a package sha or experiment id
+            pr = body["profile"]
+            if pr.get("schema") != "furyfast.device-profile.v1" or not isinstance(pr.get("hotspots"), list) or len(json.dumps(pr)) > 1 << 20:
+                raise ValueError("furyfast.device-profile.v1 형식(1MB 이하)이 아님")
+            S["profiles"][str(body["target"])] = pr; _bump(); self._send(dict(ok=True))
         elif self.path == "/api/experiments/claim":
             S["agents"][body.get("agent", "agent")] = time.time()
-            self._send(X.claim(body.get("agent", "agent"), body.get("id")) or dict(empty=True))
+            r = X.claim(body.get("agent", "agent"), body.get("id")); save()
+            self._send(r or dict(empty=True))
         elif self.path == "/api/experiments/result":
             S["agents"][body.get("agent", "agent")] = time.time()
-            self._send(X.record(body["id"], body["result"], float(body.get("tol", 1e-4))))
+            r = X.record(body["id"], body["result"], float(body.get("tol", 1e-4))); save()
+            self._send(r)
         elif self.path == "/api/select":
             S["sel"] = body.get("node"); _bump(); self._send(dict(revision=S["rev"]))
         else:
@@ -132,6 +195,14 @@ class H(BaseHTTPRequestHandler):
 def serve(port=18931, program=None):
     """Start the web UI + agent API. port=0 picks a free port; returns (server, url). Used by the CLI and by FHA."""
     if program:
-        S["prog"] = json.load(open(program)); _bump()
+        try:
+            src = open(program).read()
+        except FileNotFoundError:   # bare name of a packaged example, e.g. residual.json
+            src = files(__package__).joinpath("examples", program).read_text()
+        new = json.loads(src)
+        load_state(new)
+        S["prog"] = new; _bump()
+    else:
+        load_state()
     srv = HTTPServer(("127.0.0.1", port), H)
     return srv, f"http://127.0.0.1:{srv.server_address[1]}"

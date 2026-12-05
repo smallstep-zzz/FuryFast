@@ -1,12 +1,15 @@
 """Replacement experiments: a finding becomes a runnable request; a result decides promote/reject and,
 for a failed compile, mechanically chains the documented workaround as the next experiment.
 Execution is NOT wired here: the request is handed to FuryNo5 / an agent on an NPU server, the result is posted back."""
+import time
+
 from .risks import match_log
 
 NOISE = 0.03   # measured variation assumed; shortcut: use the measured p95 spread when available
 GUARD = ["첫 호출은 통계에서 제외하고 반복 측정", "공유 서버는 fury run 공유 모드로 한 번에 하나", "수치 검사 실패 시 기존 유지",
          "CPU 폴백 금지", "스케줄/예측 값을 측정값으로 표시하지 않음"]
-STORE = {}   # shortcut: in-memory, lost on restart
+STORE = {}   # persisted by server.py
+LEASE_S = 1800   # a claim older than this goes back to the queue
 
 
 def _new(finding, kind, title, variant, baseline_s, nodes):
@@ -59,8 +62,11 @@ def plan_package(sha, name):
 
 def claim(agent, eid=None):
     """Hand the oldest planned experiment (or a given one) to an agent. One owner at a time; None if nothing is waiting."""
+    for x in STORE.values():   # an agent that died must not block the queue
+        if x["status"] == "claimed" and time.time() - x.get("claimed_at", 0) > LEASE_S:
+            x["status"] = "planned"
     e = STORE.get(eid) if eid else next((x for x in STORE.values() if x["status"] == "planned"), None)
     if e is None or e["status"] != "planned":
         return None
-    e.update(status="claimed", claimed_by=agent)
+    e.update(status="claimed", claimed_by=agent, claimed_at=time.time())
     return e

@@ -61,6 +61,24 @@ def submit_result(id: str, agent: str, compile_ok: bool, latency_us: float | Non
 
 
 @mcp.tool()
+def submit_measurements(latency_us: dict[str, float]) -> str:
+    """Per-op measured latencies in microseconds, e.g. {"mm_1": 80.2}. One measured member covers its repeat group; the plan from discover() says which are worth measuring."""
+    return tj(call("/api/measure", dict(bulk={k: v / 1e6 for k, v in latency_us.items()})))
+
+
+@mcp.tool()
+def record_decision(key: str, decision: str, agent: str, reason: str = "") -> str:
+    """Record your judgement for an llm_queue item (its 'key'). It is shown in the web UI and removed from the open questions."""
+    return tj(call("/api/decisions", dict(key=key, decision=decision, reason=reason, agent=agent)))
+
+
+@mcp.tool()
+def submit_device_profile(target: str, path: str) -> str:
+    """Attach a FuryNo5 furyfast.device-profile.v1 JSON file (from tplmachine.inspector.profiling) to a package sha256 or an experiment id."""
+    return tj(call("/api/profile", dict(target=target, profile=json.load(open(path)))))
+
+
+@mcp.tool()
 def agent_contract() -> str:
     """Workflow and rules an agent must follow when using FuryFast."""
     return tj(call("/api/agent-contract"))
