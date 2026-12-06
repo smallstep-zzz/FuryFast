@@ -28,8 +28,8 @@ def test_loose_target_changes_nothing_but_dropped_parts():
 def test_unreachable_target_is_reported_not_forced():
     p = Q.plan(T, 20 * G)
     assert not p["feasible"] and p["npu_bytes"] > 20 * G
-    assert not any(u["scheme"] == "int4w" for u in p["units"])                 # int4 only when allowed
-    assert Q.plan(T, 20 * G, allow_int4=True)["npu_bytes"] < p["npu_bytes"]
+    assert not any(u["scheme"] == "mxfp4" for u in p["units"])                 # int4 only when allowed
+    assert Q.plan(T, 20 * G, allow_4bit=True)["npu_bytes"] < p["npu_bytes"]
 
 
 def test_edge_layers_are_shrunk_last():

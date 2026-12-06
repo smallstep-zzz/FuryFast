@@ -1,24 +1,106 @@
 {
-  "note": "HEURISTIC PRIORS, not measurements. sens = how much one quantized tensor of this role hurts output quality relative to others; replace with calibration results when available. Edit this file to change behaviour; nothing else holds these numbers.",
-  "schemes": {
-    "bf16": {"bytes_per_param": 2.0, "err": 0.0, "note": "unchanged"},
-    "int8w": {"bytes_per_param": 1.0, "err": 0.004, "note": "weight-only int8, per-output-channel scale (scale bytes counted as 1%)"},
-    "int4w": {"bytes_per_param": 0.5, "err": 0.07, "note": "weight-only int4; only when allowed"},
-    "host": {"bytes_per_param": 0.0, "err": 0.0005, "note": "lookup table kept in host memory, rows gathered per token; the port must do the gather on CPU"}
+ "note": "HEURISTIC PRIORS, not measurements. sens = how much one quantized tensor of this role hurts output quality relative to others; replace with calibration results when available. Edit this file to change behaviour; nothing else holds these numbers.",
+ "schemes": {
+  "bf16": {
+   "bytes_per_param": 2.0,
+   "scale_bytes_per_param": 0.0,
+   "err": 0.0,
+   "note": "unchanged"
   },
-  "scale_overhead": 0.01,
-  "edge_layers": {"count": 2, "factor": 2.0, "note": "first and last layers are usually more sensitive"},
-  "roles": [
-    {"role": "mtp", "match": "^mtp\\.", "sens": 0.0, "drop": true, "note": "speculative-decoding head; dropped from NPU residency unless asked"},
-    {"role": "vision", "match": "visual|vision", "sens": 0.0, "drop": true, "note": "vision tower; dropped for text-only serving"},
-    {"role": "lookup_table", "match": "ngram_embedding|embed_tokens", "sens": 0.3, "lookup": true, "note": "row lookup, no matmul: error does not accumulate"},
-    {"role": "lm_head", "match": "^lm_head", "sens": 3.0},
-    {"role": "experts", "match": "\\.experts\\.", "sens": 0.5, "note": "top-k of many experts: per-expert error averages out"},
-    {"role": "shared_expert", "match": "shared_expert", "sens": 1.5},
-    {"role": "attn_proj", "match": "self_attn|\\.attn\\.", "sens": 2.0},
-    {"role": "linear_attn_proj", "match": "linear_attn", "sens": 2.0},
-    {"role": "router", "match": "\\.gate\\.weight|router", "sens": 10.0, "never": true, "note": "tiny, decides routing"},
-    {"role": "mixer", "match": "hyper_connection|input_mix|block_inject", "sens": 10.0, "never": true, "note": "small mixing weights"},
-    {"role": "dense_other", "match": ".*", "sens": 2.0}
-  ]
+  "int8w": {
+   "bytes_per_param": 1.0,
+   "scale_bytes_per_param": 0.01,
+   "err": 0.007,
+   "note": "weight-only int8, per-output-channel scale, dequantized in the graph. err = (3*sigma/127)/sqrt(12)/sigma. No shipped SDK kernel uses int8 matmul: compile support is only known for the torch path being tested here"
+  },
+  "mxfp4": {
+   "bytes_per_param": 0.5,
+   "scale_bytes_per_param": 0.03125,
+   "err": 0.144,
+   "note": "MXFP4 (f4_e2 + one 8-bit shared exponent per 32 values). SHIPPED: furiosa.kernels gpt_oss/solar_open w4fa16kv16 MoE kernels keep 4-bit weights in memory and look them up to bf16 before the bf16 contraction. err = 2^-(1+1)/sqrt(3) for one mantissa bit"
+  },
+  "host": {
+   "bytes_per_param": 0.0,
+   "scale_bytes_per_param": 0.0,
+   "err": 0.0005,
+   "note": "lookup table kept in host memory, rows gathered per token; the port must do the gather on CPU"
+  }
+ },
+ "edge_layers": {
+  "count": 2,
+  "factor": 2.0,
+  "note": "first and last layers are usually more sensitive"
+ },
+ "roles": [
+  {
+   "role": "mtp",
+   "match": "^mtp\\.",
+   "sens": 0.0,
+   "drop": true,
+   "note": "speculative-decoding head; dropped from NPU residency unless asked"
+  },
+  {
+   "role": "vision",
+   "match": "visual|vision",
+   "sens": 0.0,
+   "drop": true,
+   "note": "vision tower; dropped for text-only serving"
+  },
+  {
+   "role": "lookup_table",
+   "match": "ngram_embedding|embed_tokens",
+   "sens": 0.3,
+   "lookup": true,
+   "note": "row lookup, no matmul: error does not accumulate"
+  },
+  {
+   "role": "lm_head",
+   "match": "^lm_head",
+   "sens": 3.0
+  },
+  {
+   "role": "experts",
+   "match": "\\.experts\\.",
+   "sens": 0.5,
+   "note": "top-k of many experts: per-expert error averages out"
+  },
+  {
+   "role": "shared_expert",
+   "match": "shared_expert",
+   "sens": 1.5
+  },
+  {
+   "role": "attn_proj",
+   "match": "self_attn|\\.attn\\.",
+   "sens": 2.0
+  },
+  {
+   "role": "linear_attn_proj",
+   "match": "linear_attn",
+   "sens": 2.0
+  },
+  {
+   "role": "router",
+   "match": "\\.gate\\.weight|router",
+   "sens": 10.0,
+   "never": true,
+   "note": "tiny, decides routing"
+  },
+  {
+   "role": "mixer",
+   "match": "hyper_connection|input_mix|block_inject",
+   "sens": 10.0,
+   "never": true,
+   "note": "small mixing weights"
+  },
+  {
+   "role": "dense_other",
+   "match": ".*",
+   "sens": 2.0
+  }
+ ],
+ "unmodelled": {
+  "fp8": "SHIPPED: f8_e4 weights x dynamically quantized f8_e4 activations (mistral w8fa8f, qwen3_5 mlp). Real 8-bit compute, not only storage. Not in the planner ladder: its speed benefit is not modelled and its error (~0.036) is above int8w",
+  "i4": "ElementType i4 exists in TCL but no shipped kernel contracts on it; the INT4 TOPS figure is unconfirmed"
+ }
 }

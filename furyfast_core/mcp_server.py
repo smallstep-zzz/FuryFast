@@ -91,10 +91,10 @@ def load_model_table(repo: str) -> str:
 
 
 @mcp.tool()
-def quant_plan(target_gib: float | None = None, avail_gib: float | None = None, card_gib: float | None = None, allow_int4: bool | None = None,
+def quant_plan(target_gib: float | None = None, avail_gib: float | None = None, card_gib: float | None = None, allow_4bit: bool | None = None,
                allow_host: bool | None = None, drop_mtp: bool | None = None, drop_vision: bool | None = None, full: bool = False) -> str:
     """Quantization plan that reaches the NPU memory target with the least estimated damage. Any argument you pass changes the shared setting (the web slider moves too); with none, it just returns the current plan. `exec.mode` says whether to quantize in memory (model <= half of avail_gib) or stream shards. Damage is an estimate from priors, not a measured error."""
-    body = {k: v for k, v in dict(target_gib=target_gib, avail_gib=avail_gib, card_gib=card_gib, allow_int4=allow_int4, allow_host=allow_host,
+    body = {k: v for k, v in dict(target_gib=target_gib, avail_gib=avail_gib, card_gib=card_gib, allow_4bit=allow_4bit, allow_host=allow_host,
                                   drop_mtp=drop_mtp, drop_vision=drop_vision).items() if v is not None}
     r = call("/api/quant/settings", body) if body else call("/api/quant")
     if r.get("plan") and not full:

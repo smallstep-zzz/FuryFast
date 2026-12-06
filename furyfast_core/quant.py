@@ -13,7 +13,7 @@ from math import prod, sqrt
 
 RULES = json.loads(files(__package__).joinpath("quant_rules.json").read_text())
 DTYPE_BYTES = {"BF16": 2, "F16": 2, "F32": 4, "F64": 8, "I64": 8, "I32": 4, "I16": 2, "I8": 1, "U8": 1, "BOOL": 1, "F8_E4M3": 1, "F8_E5M2": 1}
-LADDER = ["bf16", "int8w", "int4w"]          # cheaper to the right; "host" is a separate branch for lookup tables
+LADDER = ["bf16", "int8w", "mxfp4"]          # cheaper to the right; "host" is a separate branch for lookup tables
 
 
 def classify(name, shape):
@@ -50,10 +50,10 @@ def _damage(u, scheme, n_layers):
 
 def _bytes(u, scheme):
     s = RULES["schemes"][scheme]
-    return u["params"] * s["bytes_per_param"] * (1 + (RULES["scale_overhead"] if scheme.startswith("int") else 0))
+    return u["params"] * (s["bytes_per_param"] + s["scale_bytes_per_param"])
 
 
-def plan(table, target_bytes, allow_int4=False, allow_host=True, drop_mtp=True, drop_vision=True):
+def plan(table, target_bytes, allow_4bit=False, allow_host=True, drop_mtp=True, drop_vision=True):
     """Greedy plan to bring NPU-resident bytes to `target_bytes`. Returns a dict; never raises for an unreachable target."""
     us, n_layers = units(table)
     state = {}
@@ -74,7 +74,7 @@ def plan(table, target_bytes, allow_int4=False, allow_host=True, drop_mtp=True, 
             nxt.append("host")
         if s in LADDER:
             j = LADDER.index(s) + 1
-            if j < len(LADDER) and (LADDER[j] != "int4w" or allow_int4):
+            if j < len(LADDER) and (LADDER[j] != "mxfp4" or allow_4bit):
                 nxt.append(LADDER[j])
         for n in nxt:
             saved = _bytes(u, s) - _bytes(u, n)
@@ -103,7 +103,7 @@ def plan(table, target_bytes, allow_int4=False, allow_host=True, drop_mtp=True, 
     final = total()
     return dict(feasible=final <= target_bytes, target_bytes=target_bytes, base_bytes=base, npu_bytes=final, host_bytes=host,
                 bf16_bytes=sum(u["params"] * 2 + u["fixed_bytes"] for u in us), expected_damage=damage, n_layers=n_layers,
-                options=dict(allow_int4=allow_int4, allow_host=allow_host, drop_mtp=drop_mtp, drop_vision=drop_vision),
+                options=dict(allow_4bit=allow_4bit, allow_host=allow_host, drop_mtp=drop_mtp, drop_vision=drop_vision),
                 roles=sorted(roles.values(), key=lambda r: -r["bf16_bytes"]),
                 units=[dict(role=u["role"], layer=u["layer"], scheme=state[i], bytes=cur(i)) for i, u in enumerate(us)],
                 basis="estimated: priors from quant_rules.json, not measured error")
