@@ -11,7 +11,7 @@
    "bytes_per_param": 1.0,
    "scale_bytes_per_param": 0.01,
    "err": 0.007,
-   "note": "weight-only int8, per-output-channel scale, dequantized in the graph. err = (3*sigma/127)/sqrt(12)/sigma. No shipped SDK kernel uses int8 matmul: compile support is only known for the torch path being tested here"
+   "note": "weight-only int8, per-output-channel scale. MEASURED on npu1 (torch path, bf16 activations): the NPU holds int8 weights (half of bf16) and dequantizes inside the graph every call; latency was 0.85-0.92x of bf16 on 3 shapes. err = (3*sigma/127)/sqrt(12)/sigma is derived, not measured"
   },
   "mxfp4": {
    "bytes_per_param": 0.5,

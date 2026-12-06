@@ -7,7 +7,7 @@
 |---|---|---|---|
 | FP8 (`f8_e4`) W8A8 | 가중치와 동적으로 양자화한 활성값을 `contract`. 그룹/텐서 스케일. **8비트 연산이 실제로 쓰임** | `kernels/mistral/common/*_w8fa8f.py`, `kernels/qwen3_5/mlp.py`, `common/dynamic_quantization.py` | 사다리에는 없음(속도 이득을 모델링하지 않고 오차가 int8w보다 큼) |
 | MXFP4 (`f4_e2` + 8비트 공유 지수, 32개 단위) | 4비트로 메모리에 두고 커널 안에서 룩업 테이블로 bf16으로 풀어 `contract`. 연산은 bf16 | `kernels/gpt_oss/common/blockwise_moe_w4fa16kv16.py`, `kernels/common/mxfp4.py`, `kernels/quantize.py`, solar_open 커널 | `mxfp4` (4비트 허용 시) |
-| INT8 가중치 | 커널이 int8로 곱하는 예를 찾지 못함 (`i8`은 MXFP4의 스케일 저장에만 쓰임) | grep | `int8w`: 그래프 안에서 bf16으로 되돌리는 방식, 시험 중 |
+| INT8 가중치(weight-only) | SDK 커널이 int8로 곱하는 예는 찾지 못함. 그러나 **torch 경로에서 컴파일·실행됨(실측)**: NPU에 int8 가중치가 올라가고(bf16의 절반 바이트) 그래프 안에서 bf16으로 되돌려 곱함. 3개 크기에서 지연 0.85~0.92배(bf16 대비) | 2026-12-06 실측 `bench/pilot_int8w.jsonl`, 인자 dtype 확인 | `int8w` |
 | INT4 (`i4`) | TCL `ElementType`에 정의(−8~7)되어 있으나, 이를 곱하는 커널은 찾지 못함. 표의 INT4 1024 TOPS 경로는 **확인하지 못함** | `tcl/_primitive/_element_type.py` | 없음 |
 | FP16 | `torch.nn.Linear` fp16은 컴파일 실패(`Primitive Mul` 미지원) | 2026-12-06 시험 | 없음 |
 
