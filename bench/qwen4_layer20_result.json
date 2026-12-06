@@ -1,0 +1,46 @@
+{
+ "layer": 20,
+ "experts": 256,
+ "note": "synthetic inputs, real weights",
+ "scheme": {
+  "int8w": {
+   "weight_rel_err": {
+    "mean": 0.008427596651017666,
+    "max": 0.014788439497351646
+   },
+   "expert_output_rel_err": {
+    "mean": 0.014600418508052826,
+    "max": 0.02880122698843479,
+    "p90": 0.015371969901025295
+   },
+   "seconds": 2.2
+  },
+  "mxfp4": {
+   "weight_rel_err": {
+    "mean": 0.11747836321592331,
+    "max": 0.12413133680820465
+   },
+   "expert_output_rel_err": {
+    "mean": 0.2010098695755005,
+    "max": 0.2162638008594513,
+    "p90": 0.20777443051338196
+   },
+   "seconds": 20.7
+  }
+ },
+ "npu": [
+  {
+   "expert": 0,
+   "bf16": {
+    "latency_s": 7.135141640901566e-05,
+    "vs_fp32_cpu_rel_err": 0.004346562549471855,
+    "weight_bytes": 6291456
+   },
+   "int8w": {
+    "latency_s": 6.933044642210007e-05,
+    "vs_fp32_cpu_rel_err": 0.01576174609363079,
+    "weight_bytes": 3151872
+   }
+  }
+ ]
+}
