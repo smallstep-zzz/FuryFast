@@ -1,0 +1,15 @@
+04:05:29 loaded 16s {'mode': 'double_buffer', 'read_s': 3.263236613944173, 'submit_s': 3.5510993422940373, 'wait_s': 0.4522804357111454, 'count': 8838, 'peak_queued_bytes': 100663296, 'peak_staging_bytes': 2147483648, 'oversize_serial': 19, 'wall_s': 11.066659663803875}
+04:05:41 token 11751 ' Paris' 2303ms
+04:05:43 token 13 ' Paris.' 2106ms
+04:05:45 token 561 ' Paris. The' 2090ms
+04:05:47 token 6511 ' Paris. The capital' 2263ms
+04:05:50 token 314 ' Paris. The capital of' 2370ms
+04:05:52 token 9338 ' Paris. The capital of France' 2067ms
+04:05:53 token 369 ' Paris. The capital of France is' 1601ms
+04:05:55 token 524 ' Paris. The capital of France is not' 1497ms
+04:05:57 token 53347 ' Paris. The capital of France is not Lyon' 2003ms
+04:05:59 token 13 ' Paris. The capital of France is not Lyon.' 2066ms
+04:06:01 token 14833 ' Paris. The capital of France is not Lyon. Therefore' 2326ms
+04:06:04 token 11 ' Paris. The capital of France is not Lyon. Therefore,' 2302ms
+{"prompt": "The capital of France is", "output": " Paris. The capital of France is not Lyon. Therefore,", "ids": [11751, 13, 561, 6511, 314, 9338, 369, 524, 53347, 13, 14833, 11], "ms_per_token": 2082.942267258962}
+rc=0

@@ -1,0 +1,11 @@
+--- fn5-entry/tplmachine/pointwise_rules.py	2026-12-04 07:58:24.638440176 +0000
++++ fn5-int8/tplmachine/pointwise_rules.py	2026-12-06 03:01:35.443247403 +0000
+@@ -31,7 +31,7 @@
+ _FP32_TINY = 2**-126
+ _FP32_EPSILON = 2**-23
+ # Public to_f31 consumes i32; i64 needs a separate verified conversion.
+-INTEGER_DTYPES = {"int32": "i32"}
++INTEGER_DTYPES = {"int32": "i32", "int8": "i8"}
+ # SDK2026.4 exp flushes subnormal outputs in the strict NPU probe. Keep its
+ # candidate callable for research, but never select it in normal graph lowering.
+ # Standalone sin/cos also failed finite-input NPU accuracy; range/port behavior
