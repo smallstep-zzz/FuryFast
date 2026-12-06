@@ -1,5 +1,5 @@
 """Agent workspace API (stdlib). Small incremental context instead of screenshots; tools found by search."""
-import json, os, time
+import json, os, re, time
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from importlib.resources import files
@@ -8,7 +8,7 @@ from urllib.parse import urlparse, parse_qs
 from .analyze import analyze
 from .discover import discover
 from .ir import IRError
-from . import calibrate as C, experiments as X, models as M
+from . import calibrate as C, experiments as X, models as M, quant as Q
 from .optimize import candidates, select
 
 TOOLS = [  # name, summary, needs LLM?
@@ -18,8 +18,8 @@ TOOLS = [  # name, summary, needs LLM?
     ("choose_strategy", "pick between Pareto points or propose new strategies", True),
 ]
 HW = json.loads(files(__package__).joinpath("hardware.json").read_text())
-S = dict(rev=0, prog=None, sel=None, meas={}, agents={}, decisions={}, profiles={}, ledger=[])
-SAVED = ("rev", "prog", "meas", "decisions", "profiles", "ledger")
+S = dict(rev=0, prog=None, sel=None, meas={}, agents={}, decisions={}, profiles={}, ledger=[], quant=dict(table=None, name=None, settings=None))
+SAVED = ("rev", "prog", "meas", "decisions", "profiles", "ledger", "quant")
 CONTRACT = dict(
     workflow=["get_context(since) 로 변경만 읽기", "claim_experiment() 로 대기 중인 실험 한 개 가져오기", "요청서의 variant·measure·guardrails 대로 NPU 서버에서 실행", "submit_result() 로 결과 반환(컴파일 실패면 log 포함)", "llm_queue() 의 항목만 판단하고, 규칙으로 풀리는 것은 직접 처리하지 않기"],
     rules=["예측·스케줄 값을 측정값으로 보고하지 않는다", "첫 호출은 통계에서 제외", "공유 서버는 FuryFriends(fury run 공유 모드)로 한 번에 하나, 독점 -x 금지", "NPU는 합의된 장치만 쓰고 장치 옵션을 명시해 로그로 확인", "수치 검사 실패 시 기존 유지"],
@@ -61,6 +61,22 @@ def load_state(keep_program=None):
         return
     S.update({k: d[k] for k in SAVED if k in d})
     X.STORE.clear(); X.STORE.update(d.get("experiments", {}))
+
+
+GIB = 2 ** 30
+QDEFAULT = dict(card_gib=48, reserve_gib=6, target_gib=42, avail_gib=100, allow_int4=False, allow_host=True, drop_mtp=True, drop_vision=True)
+# shortcut: card 48 GiB is the published RNGD HBM size, not read from the device; reserve 6 GiB for KV cache/activations is a guess
+
+
+def quant_view():
+    """The plan for the current table and settings; the browser slider, the CLI and agents all change the same settings."""
+    q = S["quant"]
+    if not q.get("table"):
+        return dict(empty=True, settings=dict(QDEFAULT, **(q.get("settings") or {})))
+    st = dict(QDEFAULT, **(q.get("settings") or {}))
+    pl = Q.plan(q["table"], st["target_gib"] * GIB, st["allow_int4"], st["allow_host"], st["drop_mtp"], st["drop_vision"])
+    return dict(name=q["name"], settings=st, plan=pl, exec=Q.exec_mode(pl["bf16_bytes"], st["avail_gib"] * GIB),
+                card_target_gib=st["card_gib"] - st["reserve_gib"])
 
 
 def context(since):
@@ -137,6 +153,8 @@ class H(BaseHTTPRequestHandler):
             self._send([e for e in X.STORE.values() if st in (None, e["status"])])
         elif u.path == "/api/ledger":
             self._send(S["ledger"])
+        elif u.path == "/api/quant":
+            self._send(quant_view())
         elif u.path == "/api/program":
             self._send(S["prog"] or dict(empty=True))
         elif u.path == "/api/agent-contract":
@@ -167,6 +185,27 @@ class H(BaseHTTPRequestHandler):
             S["ledger"].extend(dict(r, at=time.time()) for r in rec)
             del S["ledger"][:-5000]
             _bump(); self._send(dict(records=len(S["ledger"])))
+        elif self.path == "/api/quant/table":   # {"repo": "org/name"} (public HF headers only) or {"table": {...}, "name": ...}
+            if body.get("repo"):
+                if not re.fullmatch(r"[\w.-]+/[\w.-]+", body["repo"]):
+                    raise ValueError("repo는 org/name 형식")
+                S["quant"] = dict(table=Q.fetch_hf_table(body["repo"]), name=body["repo"], settings=S["quant"].get("settings"))
+            else:
+                t = body["table"]
+                if not isinstance(t, dict) or not all(isinstance(v.get("shape"), list) and v.get("dtype") in Q.DTYPE_BYTES for v in t.values()):
+                    raise ValueError("table은 {이름: {shape, dtype}} 형식")
+                S["quant"] = dict(table=t, name=str(body.get("name", "table")), settings=S["quant"].get("settings"))
+            _bump(); self._send(quant_view())
+        elif self.path == "/api/quant/settings":
+            st = dict(S["quant"].get("settings") or {})
+            for k, v in body.items():
+                ok = k in QDEFAULT and (isinstance(v, bool) if isinstance(QDEFAULT[k], bool) else isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0)
+                if not ok:
+                    raise ValueError(f"알 수 없거나 형식이 다른 설정: {k}")
+                st[k] = v
+            if "target_gib" not in body and ("card_gib" in body or "reserve_gib" in body):   # "fit one card" follows the card unless a target was set
+                st["target_gib"] = dict(QDEFAULT, **st)["card_gib"] - dict(QDEFAULT, **st)["reserve_gib"]
+            S["quant"]["settings"] = st; _bump(); self._send(quant_view())
         elif self.path == "/api/models/download":
             self._send(M.start_download(body["sha"]))
         elif self.path == "/api/experiments/plan":

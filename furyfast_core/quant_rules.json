@@ -1,0 +1,24 @@
+{
+  "note": "HEURISTIC PRIORS, not measurements. sens = how much one quantized tensor of this role hurts output quality relative to others; replace with calibration results when available. Edit this file to change behaviour; nothing else holds these numbers.",
+  "schemes": {
+    "bf16": {"bytes_per_param": 2.0, "err": 0.0, "note": "unchanged"},
+    "int8w": {"bytes_per_param": 1.0, "err": 0.004, "note": "weight-only int8, per-output-channel scale (scale bytes counted as 1%)"},
+    "int4w": {"bytes_per_param": 0.5, "err": 0.07, "note": "weight-only int4; only when allowed"},
+    "host": {"bytes_per_param": 0.0, "err": 0.0005, "note": "lookup table kept in host memory, rows gathered per token; the port must do the gather on CPU"}
+  },
+  "scale_overhead": 0.01,
+  "edge_layers": {"count": 2, "factor": 2.0, "note": "first and last layers are usually more sensitive"},
+  "roles": [
+    {"role": "mtp", "match": "^mtp\\.", "sens": 0.0, "drop": true, "note": "speculative-decoding head; dropped from NPU residency unless asked"},
+    {"role": "vision", "match": "visual|vision", "sens": 0.0, "drop": true, "note": "vision tower; dropped for text-only serving"},
+    {"role": "lookup_table", "match": "ngram_embedding|embed_tokens", "sens": 0.3, "lookup": true, "note": "row lookup, no matmul: error does not accumulate"},
+    {"role": "lm_head", "match": "^lm_head", "sens": 3.0},
+    {"role": "experts", "match": "\\.experts\\.", "sens": 0.5, "note": "top-k of many experts: per-expert error averages out"},
+    {"role": "shared_expert", "match": "shared_expert", "sens": 1.5},
+    {"role": "attn_proj", "match": "self_attn|\\.attn\\.", "sens": 2.0},
+    {"role": "linear_attn_proj", "match": "linear_attn", "sens": 2.0},
+    {"role": "router", "match": "\\.gate\\.weight|router", "sens": 10.0, "never": true, "note": "tiny, decides routing"},
+    {"role": "mixer", "match": "hyper_connection|input_mix|block_inject", "sens": 10.0, "never": true, "note": "small mixing weights"},
+    {"role": "dense_other", "match": ".*", "sens": 2.0}
+  ]
+}

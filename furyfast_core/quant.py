@@ -1,0 +1,138 @@
+"""Quantization planner: which tensors to shrink, and how, to reach a memory target with the least expected damage.
+Input is a tensor table ({name: {shape, dtype}}), read from safetensors headers; no weights are needed.
+Unit = (role, layer). Moving a unit to a cheaper scheme saves bytes and costs `sens * err`; the damage of one quantized
+tensor does not grow with its size, so large tensors give the most bytes per unit of damage (greedy by that ratio).
+Priors live in quant_rules.json and are heuristics, not measurements. Plans are estimates until a run confirms them."""
+import heapq
+import json
+import re
+import struct
+import urllib.request
+from importlib.resources import files
+from math import prod, sqrt
+
+RULES = json.loads(files(__package__).joinpath("quant_rules.json").read_text())
+DTYPE_BYTES = {"BF16": 2, "F16": 2, "F32": 4, "F64": 8, "I64": 8, "I32": 4, "I16": 2, "I8": 1, "U8": 1, "BOOL": 1, "F8_E4M3": 1, "F8_E5M2": 1}
+LADDER = ["bf16", "int8w", "int4w"]          # cheaper to the right; "host" is a separate branch for lookup tables
+
+
+def classify(name, shape):
+    """-> (role, layer or None, rule). Vectors/scalars are never quantized."""
+    layer = re.search(r"layers\.(\d+)\.", name)
+    for r in RULES["roles"]:
+        if re.search(r["match"], name):
+            if len(shape) <= 1 and not r.get("drop"):
+                r = dict(r, never=True)
+            return r["role"], int(layer.group(1)) if layer else None, r
+    raise ValueError("no rule matched")  # unreachable: the last rule is ".*"
+
+
+def units(table, n_layers=None):
+    """Group the table into planning units with parameter counts and role rules."""
+    out = {}
+    for name, t in table.items():
+        role, layer, rule = classify(name, t["shape"])
+        u = out.setdefault((role, layer), dict(role=role, layer=layer, params=0, fixed_bytes=0, rule=rule, tensors=0))
+        n = prod(t["shape"])
+        if t["dtype"] in ("BF16", "F16", "F32") and not rule.get("never"):
+            u["params"] += n
+        else:
+            u["fixed_bytes"] += n * DTYPE_BYTES.get(t["dtype"], 2)   # integers, tiny or protected tensors stay as they are
+        u["tensors"] += 1
+    return list(out.values()), n_layers or 1 + max((u["layer"] for u in out.values() if u["layer"] is not None), default=0)
+
+
+def _damage(u, scheme, n_layers):
+    e = RULES["edge_layers"]
+    edge = u["layer"] is not None and (u["layer"] < e["count"] or u["layer"] >= n_layers - e["count"])
+    return u["rule"]["sens"] * (e["factor"] if edge else 1.0) * RULES["schemes"][scheme]["err"]
+
+
+def _bytes(u, scheme):
+    s = RULES["schemes"][scheme]
+    return u["params"] * s["bytes_per_param"] * (1 + (RULES["scale_overhead"] if scheme.startswith("int") else 0))
+
+
+def plan(table, target_bytes, allow_int4=False, allow_host=True, drop_mtp=True, drop_vision=True):
+    """Greedy plan to bring NPU-resident bytes to `target_bytes`. Returns a dict; never raises for an unreachable target."""
+    us, n_layers = units(table)
+    state = {}
+    for i, u in enumerate(us):
+        dropped = u["rule"].get("drop") and ((u["role"] == "mtp" and drop_mtp) or (u["role"] == "vision" and drop_vision))
+        state[i] = "drop" if dropped else "bf16"
+    cur = lambda i: 0.0 if state[i] == "drop" else _bytes(us[i], state[i]) + us[i]["fixed_bytes"]
+    total = lambda: sum(cur(i) for i in state)
+    base = total()
+    heap = []
+
+    def push(i):
+        u, s = us[i], state[i]
+        if s == "drop" or u["rule"].get("never") or u["params"] == 0:
+            return
+        nxt = []
+        if u["rule"].get("lookup") and allow_host and s == "bf16":
+            nxt.append("host")
+        if s in LADDER:
+            j = LADDER.index(s) + 1
+            if j < len(LADDER) and (LADDER[j] != "int4w" or allow_int4):
+                nxt.append(LADDER[j])
+        for n in nxt:
+            saved = _bytes(u, s) - _bytes(u, n)
+            dmg = max(_damage(u, n, n_layers) - _damage(u, s, n_layers), 1e-12)
+            if saved > 0:
+                heapq.heappush(heap, (-saved / dmg, i, n))
+
+    for i in state:
+        push(i)
+    while total() > target_bytes and heap:
+        _, i, n = heapq.heappop(heap)
+        st = state[i]   # a queued move can be stale if the unit already moved
+        if not ((n == "host" and st == "bf16") or (n in LADDER and st in LADDER and LADDER.index(n) == LADDER.index(st) + 1)):
+            continue
+        state[i] = n
+        push(i)
+    host = sum(_bytes(u, "bf16") for i, u in enumerate(us) if state[i] == "host")
+    damage = sqrt(sum(_damage(us[i], state[i], n_layers) ** 2 for i in state if state[i] in RULES["schemes"]))
+    roles = {}
+    for i, u in enumerate(us):
+        r = roles.setdefault(u["role"], dict(role=u["role"], params=0, bf16_bytes=0.0, plan_bytes=0.0, schemes={}, note=u["rule"].get("note", "")))
+        r["params"] += u["params"]
+        r["bf16_bytes"] += u["params"] * 2 + u["fixed_bytes"]
+        r["plan_bytes"] += cur(i)
+        r["schemes"][state[i]] = r["schemes"].get(state[i], 0) + 1
+    final = total()
+    return dict(feasible=final <= target_bytes, target_bytes=target_bytes, base_bytes=base, npu_bytes=final, host_bytes=host,
+                bf16_bytes=sum(u["params"] * 2 + u["fixed_bytes"] for u in us), expected_damage=damage, n_layers=n_layers,
+                options=dict(allow_int4=allow_int4, allow_host=allow_host, drop_mtp=drop_mtp, drop_vision=drop_vision),
+                roles=sorted(roles.values(), key=lambda r: -r["bf16_bytes"]),
+                units=[dict(role=u["role"], layer=u["layer"], scheme=state[i], bytes=cur(i)) for i, u in enumerate(us)],
+                basis="estimated: priors from quant_rules.json, not measured error")
+
+
+def exec_mode(model_bytes, avail_bytes, ratio=0.5):
+    """Where quantization happens. A model at most `ratio` of the available memory is quantized in memory and sent
+    straight to the NPU (bf16 + quantized copy fit together); otherwise it is streamed shard by shard."""
+    if model_bytes <= ratio * avail_bytes:
+        return dict(mode="in_memory", reason=f"모델 {model_bytes / 2**30:.0f}GiB ≤ 가용 {avail_bytes / 2**30:.0f}GiB의 {ratio:.0%}: 디스크 저장 없이 메모리에서 양자화해 NPU로 전송")
+    return dict(mode="stream_shards", reason=f"모델 {model_bytes / 2**30:.0f}GiB > 가용 {avail_bytes / 2**30:.0f}GiB의 {ratio:.0%}: 샤드 하나씩 읽어 양자화하고 바로 전송(전체를 메모리에 올리지 않음). 중간 결과를 디스크에 두려면 가용 디스크 확인 필요")
+
+
+def table_from_json(path):
+    return json.load(open(path))
+
+
+def fetch_hf_table(repo, revision="main", timeout=60):
+    """Tensor table from the safetensors headers of a public Hugging Face repo (range reads, no weights downloaded)."""
+    base = f"https://huggingface.co/{repo}/resolve/{revision}/"
+    get = lambda f, rng=None: urllib.request.urlopen(urllib.request.Request(base + f, headers={"Range": rng} if rng else {}), timeout=timeout).read()
+    try:
+        shards = sorted(set(json.loads(get("model.safetensors.index.json"))["weight_map"].values()))
+    except Exception:
+        shards = ["model.safetensors"]
+    table = {}
+    for s in shards:
+        n = struct.unpack("<Q", get(s, "bytes=0-7"))[0]
+        for k, v in json.loads(get(s, f"bytes=8-{7 + n}")).items():
+            if k != "__metadata__":
+                table[k] = dict(shape=v["shape"], dtype=v["dtype"], shard=s)
+    return table

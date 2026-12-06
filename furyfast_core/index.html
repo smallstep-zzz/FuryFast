@@ -40,7 +40,7 @@ textarea{width:100%;height:9em;font:11px monospace}
 </style>
 <header>
  <h1>FuryFast</h1>
- <nav class="tabs"><button id="tFind" aria-pressed="true">발견</button><button id="tModels" aria-pressed="false">모델</button><button id="tExp" aria-pressed="false">실험 <span id="expn">0</span></button></nav>
+ <nav class="tabs"><button id="tFind" aria-pressed="true">발견</button><button id="tModels" aria-pressed="false">모델</button><button id="tExp" aria-pressed="false">실험 <span id="expn">0</span></button><button id="tQuant" aria-pressed="false">양자화</button></nav>
  <span><span class="dot" id="dot"></span><span id="rev">연결 중</span></span>
  <span>예제 <select id="ex"><option value="mlp">MLP 4층 (반복)</option><option value="residual">잔차+병렬 가지</option><option value="matmul">행렬곱 1개</option></select></span>
  <span>허용 오차 <input type="text" id="tol" value="1e-2" aria-label="허용 상대 오차"></span>
@@ -78,6 +78,9 @@ textarea{width:100%;height:9em;font:11px monospace}
 <main id="vModels" hidden><div class="wide"><section><h2>FuryAwesome 모델 <small>선택 → 크기 확인 → 다운로드(SHA-256 검증) → 열기</small></h2>
  <div id="mlist" class="mute">불러오는 중…</div></section>
  <section id="minfo" hidden></section></div></main>
+<main id="vQuant" hidden><div class="wide"><section><h2>양자화 계획 <small>목표 메모리에 맞춰 어디를 어떻게 줄일지. CLI·에이전트가 같은 목표를 바꿀 수 있습니다</small></h2>
+<div id="qbody" class="mute">모델 표가 없습니다. 아래에 공개 Hugging Face 저장소 이름을 넣으면 가중치 없이 헤더만 읽습니다.</div>
+<div style="margin-top:8px"><input type="text" id="qrepo" placeholder="Qwen/Qwen4-35B-A3B" size="32"> <button id="qload">표 불러오기</button></div></section></div></main>
 <main id="vExp" hidden><div class="wide"><section><h2>실험 <small>발견을 다른 방식으로 바꿔 컴파일·실측하는 요청. Claude Code·Codex 같은 CLI 에이전트가 MCP 또는 furyfast CLI로 가져가 NPU 서버에서 실행하고 결과를 돌려줍니다. 사람이 복사할 필요가 없습니다.</small></h2>
  <details><summary class="mute">에이전트 연결 방법 (한 번만)</summary><pre>pip install -e ".[mcp]"   # furyfast, furyfast-mcp 명령 설치
 claude mcp add furyfast -- furyfast-mcp
@@ -171,8 +174,8 @@ $('vDag').onclick=()=>{view='dag';render()};$('vOrder').onclick=()=>{view='order
 $('tol').onchange=refresh;$('apply').onclick=apply;$('ex').onchange=loadExample;
 $('clear').onclick=async()=>{const b={};D.ops.forEach(o=>b[o.id]=null);await j('/api/measure',{method:'POST',body:JSON.stringify({bulk:b})});sample=false;await refresh()};
 $('sample').onclick=async()=>{const o=D.ops.find(x=>x.op==='matmul');sample=true;await j('/api/measure',{method:'POST',body:JSON.stringify({node:o.id,latency_s:o.pred*2.8})});await refresh()};
-function tab(k){[['Find','vFind'],['Models','vModels'],['Exp','vExp']].forEach(([n,v])=>{$('t'+n).setAttribute('aria-pressed',n===k);$(v).hidden=n!==k});if(k==='Models')models();if(k==='Exp')exps()}
-$('tFind').onclick=()=>tab('Find');$('tModels').onclick=()=>tab('Models');$('tExp').onclick=()=>tab('Exp');
+function tab(k){[['Find','vFind'],['Models','vModels'],['Exp','vExp'],['Quant','vQuant']].forEach(([n,v])=>{$('t'+n).setAttribute('aria-pressed',n===k);$(v).hidden=n!==k});if(k==='Models')models();if(k==='Exp')exps();if(k==='Quant')quant()}
+$('tFind').onclick=()=>tab('Find');$('tModels').onclick=()=>tab('Models');$('tExp').onclick=()=>tab('Exp');$('tQuant').onclick=()=>tab('Quant');
 const mb=n=>n>=1e9?(n/1e9).toFixed(1)+'GB':(n/1e6).toFixed(0)+'MB';
 async function models(){const l=await j('/api/models');if(l.error){$('mlist').textContent='카탈로그를 불러오지 못했습니다: '+l.error;return}
   $('mlist').innerHTML='<table><thead><tr><th>모델</th><th>용도</th><th>정밀도</th><th>버전</th><th>라이선스</th><th>패키지</th></tr></thead><tbody>'+l.map(m=>`<tr data-sha="${m.sha}" data-name="${esc(m.name)}"><td>${esc(m.name)}<div class="mute">${esc(m.summary)}</div></td><td>${esc(m.category)}</td><td>${esc(m.precision)}</td><td>${esc(m.version)}</td><td>${esc(m.license)}</td>
@@ -207,4 +210,25 @@ exps();
 setInterval(async()=>{const c=await j('/api/context');$('agents').textContent=(c.agents||[]).join(', ')||'없음';if(!$('vExp').hidden)exps()},4000);
 (async()=>{const p=await j('/api/program');   // keep the server's program, measurements and decisions across page loads
   if(p.empty)return loadExample();$('prog').value=JSON.stringify(p,null,1);$('tol').value=p.requirements?.accuracy?.max_relative_error??1e-4;await refresh()})();
+
+const GIB=2**30,gb=x=>(x/GIB).toFixed(1)+' GiB';let qTimer;
+async function quant(){const r=await j('/api/quant');renderQuant(r)}
+function renderQuant(r){const st=r.settings;if(r.empty){$('qbody').innerHTML='<span class="mute">모델 표가 없습니다. 아래에 공개 Hugging Face 저장소 이름을 넣으면 가중치 없이 헤더만 읽습니다.</span>';return}
+ const p=r.plan,max=Math.ceil(p.bf16_bytes/GIB);
+ const rows=p.roles.map(o=>`<tr><td>${esc(o.role)}</td><td>${gb(o.bf16_bytes)}</td><td>${gb(o.plan_bytes)}</td><td>${Object.entries(o.schemes).map(([k,v])=>k+'×'+v).join(' ')}</td><td class="mute">${esc(o.note||'')}</td></tr>`).join('');
+ $('qbody').innerHTML=`<div><b>${esc(r.name)}</b> · 원본 ${gb(p.bf16_bytes)} · 층 ${p.n_layers}</div>
+ <div style="margin:8px 0">목표(NPU 상주) <input type="range" id="qt" min="4" max="${max}" step="1" value="${st.target_gib}" style="width:320px"> <b id="qtv">${st.target_gib} GiB</b>
+  <button id="qcard">NPU 1장 (${st.card_gib}−${st.reserve_gib})</button> 가용 메모리 <input type="text" id="qav" size="4" value="${st.avail_gib}"> GiB</div>
+ <div>${p.feasible?'<span style="color:var(--ok)">목표 도달</span>':'<span class="bad">목표에 도달할 수 없음(허용된 방식으로는 최소 '+gb(p.npu_bytes)+')</span>'} · NPU ${gb(p.npu_bytes)} · 호스트 ${gb(p.host_bytes)} · 예상 손실 지표 ${p.expected_damage.toFixed(4)} <span class="mute">(우선값 기반 추정, 측정 오차 아님)</span></div>
+ <div class="mute" style="margin:4px 0">${esc(r.exec.reason)}</div>
+ <label><input type="checkbox" id="qi4" ${st.allow_int4?'checked':''}> int4 허용</label> <label><input type="checkbox" id="qh" ${st.allow_host?'checked':''}> 룩업 표를 호스트로</label>
+ <label><input type="checkbox" id="qm" ${st.drop_mtp?'checked':''}> MTP 제외</label> <label><input type="checkbox" id="qv" ${st.drop_vision?'checked':''}> 비전 제외</label>
+ <table style="margin-top:8px"><thead><tr><th>역할</th><th>원본</th><th>계획</th><th>방식(층 수)</th><th>비고</th></tr></thead><tbody>${rows}</tbody></table>`;
+ const set=o=>j('/api/quant/settings',{method:'POST',body:JSON.stringify(o)}).then(renderQuant);
+ $('qt').oninput=e=>{$('qtv').textContent=e.target.value+' GiB';clearTimeout(qTimer);qTimer=setTimeout(()=>set({target_gib:+e.target.value}),150)};
+ $('qcard').onclick=()=>set({target_gib:st.card_gib-st.reserve_gib});
+ $('qav').onchange=e=>{const v=parseFloat(e.target.value);if(v>0)set({avail_gib:v})};
+ $('qi4').onchange=e=>set({allow_int4:e.target.checked});$('qh').onchange=e=>set({allow_host:e.target.checked});
+ $('qm').onchange=e=>set({drop_mtp:e.target.checked});$('qv').onchange=e=>set({drop_vision:e.target.checked})}
+$('qload').onclick=async()=>{const repo=$('qrepo').value.trim();if(!repo)return;$('qbody').textContent='헤더를 읽는 중…';const r=await j('/api/quant/table',{method:'POST',body:JSON.stringify({repo})});if(r.error){$('qbody').innerHTML='<span class="bad">'+esc(r.error)+'</span>';return}renderQuant(r)};
 </script>

@@ -1,17 +1,31 @@
 """bf16 matmul (m,k,n) NPU latency. Scope: compiled Runnable on device with inputs already resident; synchronized.
-First call and WARM calls excluded. usage: mmbench.py OUT.jsonl REPEATS m,k,n [m,k,n ...]"""
+First call and WARM calls excluded. usage: mmbench.py OUT.jsonl REPEATS m,k,n[,dtype] ...   dtype: bf16 (default), fp32, fp16, int8w (weight-only, dequantized in the graph)"""
 import json, os, statistics, subprocess, sys, tempfile, time
 import torch
 import furiosa.torch as ft
 from tplmachine.direct_runtime import prepare_model, _restore_runnable
 
+class IntW8(torch.nn.Module):
+    """Weight-only int8: int8 weights + per-column bf16 scale, dequantized inside the graph on every call (activations stay bf16)."""
+    def __init__(self, k, n):
+        super().__init__()
+        self.register_buffer("w", torch.randint(-127, 128, (n, k), dtype=torch.int8))
+        self.scale = torch.nn.Parameter(torch.full((n,), 0.01, dtype=torch.bfloat16), requires_grad=False)
+
+    def forward(self, x):
+        return x @ (self.w.to(torch.bfloat16) * self.scale[:, None]).t()
+
+
 out, reps, WARM = sys.argv[1], int(sys.argv[2]), 3
 dev = "furiosa:0"
 for spec in sys.argv[3:]:
-    m, k, n = map(int, spec.split(","))
-    lin = torch.nn.Linear(k, n, bias=False).to(torch.bfloat16).eval()
-    x = torch.randn(m, k).to(torch.bfloat16)
-    rec = dict(m=m, k=k, n=n, precision="bf16", source="mmbench pilot 2026-12-06",
+    parts = spec.split(",")
+    m, k, n = map(int, parts[:3])
+    prec = parts[3] if len(parts) > 3 else "bf16"
+    dt = dict(bf16=torch.bfloat16, fp32=torch.float32, fp16=torch.float16, int8w=torch.bfloat16)[prec]
+    lin = (IntW8(k, n) if prec == "int8w" else torch.nn.Linear(k, n, bias=False).to(dt)).eval()
+    x = torch.randn(m, k).to(dt)
+    rec = dict(m=m, k=k, n=n, precision=prec, source="mmbench pilot 2026-12-06",
                visible_chips=os.environ.get("FURIOSA_VISIBLE_CHIPS"), sdk=ft.__name__)
     try:
         t = time.perf_counter()
