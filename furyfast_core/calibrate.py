@@ -7,6 +7,9 @@ from math import ceil
 from .ir import DTYPE_BYTES
 from .optimize import PRECISIONS, mm_dims
 
+# bytes per weight element and per activation/output element of what actually sits in HBM; int8w keeps bf16 activations
+WBYTES = {"fp32": 4, "bf16": 2, "bf16_acc32": 2, "int8w": 1}
+ABYTES = {"fp32": 4, "bf16": 2, "bf16_acc32": 2, "int8w": 2}
 PAD_BAD = 0.10      # padding waste above this is its own regime
 
 
@@ -34,12 +37,11 @@ MIN_ROWS = 8        # below this a fit is not trustworthy; callers keep the roof
 
 def valid(r):
     return all(isinstance(r.get(x), int) and r[x] > 0 for x in "mkn") and isinstance(r.get("latency_s"), (int, float)) \
-        and r["latency_s"] > 0 and r.get("precision", "fp32") in PRECISIONS
+        and r["latency_s"] > 0 and r.get("precision", "fp32") in WBYTES
 
 
 def _feat(m, k, n, prec, cycles=None):
-    b = DTYPE_BYTES[PRECISIONS[prec][0]]
-    f = [1.0, 2 * m * n * k / 1e9, (m * k + k * n + m * n) * b / 1e6]
+    f = [1.0, 2 * m * n * k / 1e9, (k * n * WBYTES[prec] + (m * k + m * n) * ABYTES[prec]) / 1e6]
     return f + [cycles / 1e3] if cycles is not None else f
 
 
@@ -86,6 +88,7 @@ def predict(op, T, strat, hw, ledger, cycles=None):
     """(mid, lo, hi, info) seconds for one matmul, or None when the ledger is too small."""
     m, k, n = mm_dims(op, T)
     p = strat["precision"]   # a fit never crosses precisions: bf16 timings say nothing about fp32
+    strat = dict(strat, precision="bf16") if p == "int8w" else strat   # structure/roofline are defined for bf16; the fit itself is per precision
     use = cycles is not None and fit(ledger, True, p)
     f = use or fit(ledger, False, p)
     if not f:

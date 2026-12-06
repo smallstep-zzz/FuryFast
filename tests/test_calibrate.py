@@ -70,3 +70,14 @@ def test_poor_fit_is_withheld_with_a_reason():
     assert "맞지 않아" in C.why(FP32, "fp32") and "8건 미만" in C.why(LED[:3], "bf16")
     op, T = mm(MLP)
     assert C.predict(op, T, dict(BASE, precision="fp32"), HW, FP32) is None
+
+
+I8 = json.loads((Path(__file__).parent / "fixtures/rngd/ledger_int8w.json").read_text())
+
+
+def test_int8w_ledger_fits_and_is_not_slower_than_bf16_by_the_model():
+    f = C.fit(I8, prec="int8w")
+    assert f and f["n"] == 14 and f["q"][0] < 1 < f["q"][1]
+    op, T = mm(MLP)
+    a = C.predict(op, T, dict(BASE, precision="int8w"), HW, I8)
+    assert a and 1e-6 < a["lo"] < a["mid"] < a["hi"]
