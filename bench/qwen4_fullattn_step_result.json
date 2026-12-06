@@ -1,0 +1,29 @@
+{
+ "layer": 23,
+ "tokens": 4,
+ "note": "synthetic inputs, real weights, T chained one-token steps with KV cache on device, dense causal attention",
+ "npu": {
+  "int8w": {
+   "compile_s": 31,
+   "step_s": 0.00018302630633115768,
+   "rel_err_per_step": [
+    0.013352012261748314,
+    0.014268765226006508,
+    0.011222572065889835,
+    0.011725920252501965
+   ],
+   "weight_bytes": 35757056
+  },
+  "bf16": {
+   "compile_s": 29,
+   "step_s": 0.00018293596804141998,
+   "rel_err_per_step": [
+    0.0029448317363858223,
+    0.004014626145362854,
+    0.002832272322848439,
+    0.0028196044731885195
+   ],
+   "weight_bytes": 62997504
+  }
+ }
+}

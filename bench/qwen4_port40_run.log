@@ -1,0 +1,61 @@
+02:24:08 prompt ids [760, 6511, 314, 9338, 369]
+02:24:34 embed loaded (248320, 2048)
+02:25:04 compiled ('LinAttn', False) user slots [14, 15, 16]
+02:25:05 compiled ('Moe', False) user slots [11]
+02:25:05 layer 0 lin mlp=bf16 device 1625MiB total 30s
+02:25:34 layer 1 lin mlp=bf16 device 1625MiB total 60s
+02:26:07 compiled ('Moe', True) user slots [13]
+02:26:07 layer 2 lin mlp=int8 device 858MiB total 92s
+02:26:48 compiled ('FullAttn', False) user slots [10, 11, 12, 13, 14, 15, 16]
+02:26:52 layer 3 full mlp=int8 device 845MiB total 137s
+02:27:37 layer 4 lin mlp=int8 device 858MiB total 183s
+02:28:24 layer 5 lin mlp=int8 device 858MiB total 229s
+02:29:02 layer 6 lin mlp=int8 device 858MiB total 268s
+02:29:48 layer 7 full mlp=int8 device 845MiB total 314s
+02:30:34 layer 8 lin mlp=int8 device 858MiB total 360s
+02:31:06 layer 9 lin mlp=int8 device 858MiB total 392s
+02:31:36 layer 10 lin mlp=int8 device 858MiB total 422s
+02:32:07 layer 11 full mlp=int8 device 845MiB total 453s
+02:32:37 layer 12 lin mlp=int8 device 858MiB total 483s
+02:33:09 layer 13 lin mlp=int8 device 858MiB total 515s
+02:33:39 layer 14 lin mlp=int8 device 858MiB total 544s
+02:34:09 layer 15 full mlp=int8 device 845MiB total 575s
+02:34:40 layer 16 lin mlp=int8 device 858MiB total 606s
+02:35:11 layer 17 lin mlp=int8 device 858MiB total 637s
+02:35:41 layer 18 lin mlp=int8 device 858MiB total 667s
+02:36:12 layer 19 full mlp=int8 device 845MiB total 698s
+02:36:42 layer 20 lin mlp=int8 device 858MiB total 728s
+02:37:14 layer 21 lin mlp=int8 device 858MiB total 760s
+02:37:44 layer 22 lin mlp=int8 device 858MiB total 790s
+02:38:17 layer 23 full mlp=int8 device 845MiB total 822s
+02:38:47 layer 24 lin mlp=int8 device 858MiB total 853s
+02:39:18 layer 25 lin mlp=int8 device 858MiB total 884s
+02:39:49 layer 26 lin mlp=int8 device 858MiB total 915s
+02:40:20 layer 27 full mlp=int8 device 845MiB total 946s
+02:40:51 layer 28 lin mlp=int8 device 858MiB total 977s
+02:41:22 layer 29 lin mlp=int8 device 858MiB total 1008s
+02:41:52 layer 30 lin mlp=int8 device 858MiB total 1038s
+02:42:23 layer 31 full mlp=int8 device 845MiB total 1069s
+02:42:54 layer 32 lin mlp=int8 device 858MiB total 1099s
+02:43:22 layer 33 lin mlp=bf16 device 1625MiB total 1128s
+02:43:50 layer 34 lin mlp=bf16 device 1625MiB total 1155s
+02:44:19 layer 35 full mlp=bf16 device 1611MiB total 1185s
+02:44:46 layer 36 lin mlp=bf16 device 1625MiB total 1212s
+02:45:14 layer 37 lin mlp=bf16 device 1625MiB total 1240s
+02:45:42 layer 38 lin mlp=bf16 device 1625MiB total 1268s
+02:46:09 layer 39 full mlp=bf16 device 1611MiB total 1295s
+02:46:34 compiled ('Head', False) user slots [4]
+02:46:39 token 11751 ' Paris' 555ms
+02:46:40 token 13 ' Paris.' 760ms
+02:46:41 token 561 ' Paris. The' 571ms
+02:46:41 token 6511 ' Paris. The capital' 573ms
+02:46:42 token 314 ' Paris. The capital of' 539ms
+02:46:42 token 9338 ' Paris. The capital of France' 510ms
+02:46:42 token 369 ' Paris. The capital of France is' 67ms
+02:46:42 token 524 ' Paris. The capital of France is not' 67ms
+02:46:43 token 53347 ' Paris. The capital of France is not Lyon' 519ms
+02:46:43 token 13 ' Paris. The capital of France is not Lyon.' 571ms
+02:46:44 token 14833 ' Paris. The capital of France is not Lyon. Therefore' 783ms
+02:46:45 token 11 ' Paris. The capital of France is not Lyon. Therefore,' 580ms
+{"prompt": "The capital of France is", "output": " Paris. The capital of France is not Lyon. Therefore,", "ids": [11751, 13, 561, 6511, 314, 9338, 369, 524, 53347, 13, 14833, 11], "ms_per_token": 507.91847705841064}
+rc=0

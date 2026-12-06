@@ -1,0 +1,29 @@
+{
+ "layer": 20,
+ "tokens": 4,
+ "note": "synthetic inputs, real weights, T chained one-token steps, state kept on device",
+ "npu": {
+  "int8w": {
+   "compile_s": 28,
+   "step_s": 0.00018658582121133804,
+   "rel_err_per_step": [
+    0.0023271366953849792,
+    0.0024544193875044584,
+    0.002555737504735589,
+    0.0026167752221226692
+   ],
+   "weight_bytes": 42382720
+  },
+  "bf16": {
+   "compile_s": 25,
+   "step_s": 0.00019836612045764923,
+   "rel_err_per_step": [
+    0.002312752418220043,
+    0.002325462643057108,
+    0.0023299644235521555,
+    0.002369472524151206
+   ],
+   "weight_bytes": 75908480
+  }
+ }
+}
