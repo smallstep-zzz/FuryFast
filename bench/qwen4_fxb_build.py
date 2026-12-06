@@ -38,41 +38,64 @@ def layer_names(i):
     return lin, an, hcn("attn"), hcn("mlp"), mn
 
 
-def real_modules(i, P):
-    """the three modules of layer i built from real weights, wrapped under their entry names"""
+def layer_load(i, P, threads=4):
     lin, an, ha, hm, mn = layer_names(i)
     names = list(an.values()) + list(ha.values()) + list(hm.values()) + list(mn.values())
-    got = P.fetch_many(names)
+    return P.fetch_many(names, threads)
+
+
+def layer_modules(i, got):
+    """the three modules of layer i built (and quantized) from fetched real weights, wrapped under their entry names"""
+    from qwen4_native import NExperts, NExperts8
+    lin, an, ha, hm, mn = layer_names(i)
     pick = lambda d: {k: got[v] for k, v in d.items()}
     A = (N.NLin if lin else N.NFull)(pick(an), pick(ha)).eval()
     R = N.NRouter(dict(gate=got[mn["gate"]]), pick(hm)).eval()
-    int8 = PLAN["experts"][str(i)] == "int8w"
     Ew = dict(gu=got[mn["gu"]], dn=got[mn["dn"]], sg=got[mn["sg"]], su=got[mn["su"]], sd=got[mn["sd"]], seg=got[mn["seg"]])
-    E = (N.NExperts8 if int8 else N.NExperts)(Ew).eval()
+    E = (NExperts8 if PLAN["experts"][str(i)] == "int8w" else NExperts)(Ew).eval()
     return Wrap(f"a{i}", A), Wrap(f"r{i}", R), Wrap(f"e{i}", E)
 
 
-def quantize(out, n_layers):
+def quantize(out, n_layers, workers=10, mem_gib=40):
+    """FuryFast pipeline (furyfast_core.qpipe): `workers` threads each load -> quantize -> save one layer; bytes in flight stay under mem_gib."""
     import qwen4_port as P
     from safetensors.torch import save_file
-    os.makedirs(out + "/ckpt", exist_ok=True)
-    t0 = time.time()
-    for i in range(n_layers):
-        tensors = {}
-        for m in real_modules(i, P):
-            tensors.update({k: v.detach().contiguous() for k, v in m.state_dict().items()})
-        save_file(tensors, f"{out}/ckpt/L{i:02d}.safetensors")
-        LOG(f"layer {i} saved {sum(v.numel() * v.element_size() for v in tensors.values()) / 2**20:.0f} MiB, {time.time() - t0:.0f}s")
-    h = P.fetch_many([LM + "hyper_connection_mixer." + v for v in ("hc_norm.weight", "input_mix_weight_down.weight", "input_mix_weight_up.weight")] + ["lm_head.weight"])
-    hd = N.NHead(dict(lm=h["lm_head.weight"], hn=h[LM + "hyper_connection_mixer.hc_norm.weight"], hd=h[LM + "hyper_connection_mixer.input_mix_weight_down.weight"],
-                      hu=h[LM + "hyper_connection_mixer.input_mix_weight_up.weight"])).eval()
-    save_file({k: v.detach().contiguous() for k, v in Wrap("head", hd).state_dict().items()}, out + "/ckpt/head.safetensors")
-    host = {"embed": P.fetch(LM + "embed_tokens.weight")}
-    for k, v in dict(kp="key_proj.weight", vp="value_proj.weight", nk="norm_key.weight", nq="norm_query.weight", nc="norm_conv.weight", cv="conv1d.weight").items():
-        host["ple_" + k] = P.fetch(f"{LM}layers.1.ple.{v}")
-    os.makedirs(out + "/host", exist_ok=True)
-    save_file(host, out + "/host/host.safetensors")
-    LOG("quantize done")
+    sys.path.insert(0, os.path.join(HERE, ".."))
+    from furyfast_core import qpipe
+    os.makedirs(out + "/ckpt", exist_ok=True); os.makedirs(out + "/host", exist_ok=True)
+    torch.set_num_threads(max(1, (os.cpu_count() or 8) // workers))
+    hm = LM + "hyper_connection_mixer."
+    head_names = [hm + v for v in ("hc_norm.weight", "input_mix_weight_down.weight", "input_mix_weight_up.weight")] + ["lm_head.weight"]
+    ple_names = {k: f"{LM}layers.1.ple.{v}" for k, v in dict(kp="key_proj.weight", vp="value_proj.weight", nk="norm_key.weight", nq="norm_query.weight", nc="norm_conv.weight", cv="conv1d.weight").items()}
+
+    def load(item):
+        if item == "head":
+            return P.fetch_many(head_names, 4)
+        if item == "host":
+            return P.fetch_many([LM + "embed_tokens.weight"] + list(ple_names.values()), 4)
+        return layer_load(item, P)
+
+    def process(item, got):
+        if item == "head":
+            h = N.NHead(dict(lm=got["lm_head.weight"], hn=got[hm + "hc_norm.weight"], hd=got[hm + "input_mix_weight_down.weight"], hu=got[hm + "input_mix_weight_up.weight"])).eval()
+            return Wrap("head", h).state_dict()
+        if item == "host":
+            return {"embed": got[LM + "embed_tokens.weight"], **{"ple_" + k: got[v] for k, v in ple_names.items()}}
+        t = {}
+        for m in layer_modules(item, got):
+            t.update(m.state_dict())
+        return t
+
+    def save(item, tensors):
+        path = {"head": out + "/ckpt/head.safetensors", "host": out + "/host/host.safetensors"}.get(item, f"{out}/ckpt/L{item:02d}.safetensors" if isinstance(item, int) else None)
+        save_file({k: v.detach().contiguous() for k, v in tensors.items()}, path)
+        return sum(v.numel() * v.element_size() for v in tensors.values())
+
+    size = lambda item: int(5.5 * 2**30) if isinstance(item, int) else 2 * 2**30   # bytes alive per item: fetched bf16 + quantized copy + temporaries
+    items = list(range(n_layers)) + ["head", "host"]
+    res = qpipe.run(items, load, process, save, workers=workers, mem_budget=mem_gib * 2**30, size=size,
+                    on_done=lambda it, info, t: LOG(f"{it} saved {info / 2**20:.0f} MiB at {t:.0f}s"))
+    LOG(f"quantize done in {res['seconds']:.0f}s with {workers} threads; peak in-flight estimate {res['peak_bytes'] / 2**30:.0f} GiB")
 
 
 def entry_specs(n_layers):
@@ -165,7 +188,7 @@ def run(out, prompt, n_new, n_layers):
 if __name__ == "__main__":
     cmd, out = args[0], os.path.abspath(args[1])
     if cmd == "quantize":
-        quantize(out, int(args[2]) if len(args) > 2 else 40)
+        quantize(out, int(args[2]) if len(args) > 2 else 40, int(args[3]) if len(args) > 3 else 10)
     elif cmd == "export":
         os.makedirs(out, exist_ok=True)
         export(out, int(args[2]) if len(args) > 2 else 40)

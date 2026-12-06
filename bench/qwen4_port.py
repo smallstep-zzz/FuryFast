@@ -57,8 +57,8 @@ def fetch(name, rows=None):
     return torch.stack(out)
 
 
-def fetch_many(names):
-    with ThreadPoolExecutor(8) as ex:
+def fetch_many(names, threads=8):
+    with ThreadPoolExecutor(threads) as ex:
         return dict(zip(names, ex.map(fetch, names)))
 
 
