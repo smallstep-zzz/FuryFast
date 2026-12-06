@@ -1,0 +1,20 @@
+{
+ "layer": 20,
+ "tokens": 4,
+ "experts": 256,
+ "note": "synthetic inputs, real weights, dense-over-all-experts on NPU",
+ "npu": {
+  "int8w": {
+   "compile_s": 50,
+   "latency_s": 0.0010352842509746552,
+   "rel_err_vs_cpu_fp32": 0.013965587131679058,
+   "weight_bytes": 813174784
+  },
+  "bf16": {
+   "compile_s": 37,
+   "latency_s": 0.0030598314478993416,
+   "rel_err_vs_cpu_fp32": 0.005226085893809795,
+   "weight_bytes": 1616908288
+  }
+ }
+}
