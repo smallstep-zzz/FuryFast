@@ -90,3 +90,15 @@ def test_kept_vision_and_mtp_are_not_shrunk_for_free():
     p = Q.plan(T, 33 * G, allow_4bit=True, allow_host=False, drop_mtp=False, drop_vision=False)
     sch = {r["role"]: r["schemes"] for r in p["roles"]}
     assert p["feasible"] and "mxfp4" not in sch["vision"] and "mxfp4" not in sch["mtp"]     # at most the milder int8w while they are kept
+
+
+def test_shipped_only_uses_fp8_not_int8w():
+    p = Q.plan(T, 42 * G, shipped_only=True)
+    sch = {x["scheme"] for x in p["units"]}
+    assert p["feasible"] and "fp8" in sch and "int8w" not in sch
+    assert p["expected_damage"] > Q.plan(T, 42 * G)["expected_damage"]            # FP8 is less accurate than int8 weight-only
+
+
+def test_setting_is_shared_with_the_server(url):
+    post(url, "/api/quant/table", dict(table=T, name="qwen4"))
+    assert post(url, "/api/quant/settings", dict(shipped_only=True))["plan"]["options"]["shipped_only"] is True

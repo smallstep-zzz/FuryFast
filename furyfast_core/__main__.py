@@ -34,7 +34,7 @@ def main(argv=None):
     qp = sub.add_parser("quant-plan", help="양자화 계획 보기/설정. 예: furyfast quant-plan --target-gib 40 --avail-gib 100")
     for f in ("target-gib", "avail-gib", "card-gib", "reserve-gib"):
         qp.add_argument("--" + f, type=float)
-    for f in ("allow-4bit", "allow-host", "drop-mtp", "drop-vision"):
+    for f in ("allow-4bit", "allow-host", "drop-mtp", "drop-vision", "shipped-only"):
         qp.add_argument("--" + f, choices=("true", "false"))
     qp.add_argument("--full", action="store_true", help="레이어별 단위 전체 출력")
     pf = sub.add_parser("profile", help="FuryNo5 device-profile JSON 등록"); pf.add_argument("target"); pf.add_argument("file")
@@ -47,8 +47,8 @@ def main(argv=None):
         srv.serve_forever()
         return
     def quant_plan():
-        body = {k: (v == "true" if k.startswith(("allow", "drop")) else v) for k, v in
-                ((f, getattr(a, f.replace("-", "_"))) for f in ("target-gib", "avail-gib", "card-gib", "reserve-gib", "allow-4bit", "allow-host", "drop-mtp", "drop-vision")) if v is not None}
+        body = {k: (v == "true" if k.startswith(("allow", "drop", "shipped")) else v) for k, v in
+                ((f, getattr(a, f.replace("-", "_"))) for f in ("target-gib", "avail-gib", "card-gib", "reserve-gib", "allow-4bit", "allow-host", "drop-mtp", "drop-vision", "shipped-only")) if v is not None}
         r = call("/api/quant/settings", {k.replace("-", "_"): v for k, v in body.items()}) if body else call("/api/quant")
         if r.get("plan") and not a.full:
             r["plan"].pop("units")

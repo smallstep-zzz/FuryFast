@@ -5,25 +5,36 @@
    "bytes_per_param": 2.0,
    "scale_bytes_per_param": 0.0,
    "err": 0.0,
-   "note": "unchanged"
+   "note": "unchanged",
+   "shipped": true
   },
   "int8w": {
    "bytes_per_param": 1.0,
    "scale_bytes_per_param": 0.01,
    "err": 0.0084,
-   "note": "weight-only int8, per-output-channel scale. MEASURED on npu1 (torch path, bf16 activations): the NPU holds int8 weights (half of bf16) and dequantizes inside the graph every call; latency was 0.85-0.92x of bf16 on 3 shapes. err = (3*sigma/127)/sqrt(12)/sigma is derived, not measured | err MEASURED: mean weight relative error 0.0084 over 256 experts of Qwen4-35B-A3B layer 20 (bench/qwen4_layer20_result.json); expert output error 0.0146 (synthetic inputs)"
+   "note": "weight-only int8, per-output-channel scale. MEASURED on npu1 (torch path, bf16 activations): the NPU holds int8 weights (half of bf16) and dequantizes inside the graph every call; latency was 0.85-0.92x of bf16 on 3 shapes. err = (3*sigma/127)/sqrt(12)/sigma is derived, not measured | err MEASURED: mean weight relative error 0.0084 over 256 experts of Qwen4-35B-A3B layer 20 (bench/qwen4_layer20_result.json); expert output error 0.0146 (synthetic inputs)",
+   "shipped": false
   },
   "mxfp4": {
    "bytes_per_param": 0.5,
    "scale_bytes_per_param": 0.03125,
    "err": 0.117,
-   "note": "MXFP4 (f4_e2 + one 8-bit shared exponent per 32 values). SHIPPED: furiosa.kernels gpt_oss/solar_open w4fa16kv16 MoE kernels keep 4-bit weights in memory and look them up to bf16 before the bf16 contraction. err = 2^-(1+1)/sqrt(3) for one mantissa bit | err MEASURED with a plain nearest-value quantizer (no calibration/GPTQ-style tuning): weight 0.117, expert output 0.201 on Qwen4 layer 20. A tuned quantizer may do better; unverified"
+   "note": "MXFP4 (f4_e2 + one 8-bit shared exponent per 32 values). SHIPPED: furiosa.kernels gpt_oss/solar_open w4fa16kv16 MoE kernels keep 4-bit weights in memory and look them up to bf16 before the bf16 contraction. err = 2^-(1+1)/sqrt(3) for one mantissa bit | err MEASURED with a plain nearest-value quantizer (no calibration/GPTQ-style tuning): weight 0.117, expert output 0.201 on Qwen4 layer 20. A tuned quantizer may do better; unverified",
+   "shipped": true
   },
   "host": {
    "bytes_per_param": 0.0,
    "scale_bytes_per_param": 0.0,
    "err": 0.0005,
-   "note": "lookup table kept in host memory, rows gathered per token; the port must do the gather on CPU"
+   "note": "lookup table kept in host memory, rows gathered per token; the port must do the gather on CPU",
+   "shipped": true
+  },
+  "fp8": {
+   "bytes_per_param": 1.0,
+   "scale_bytes_per_param": 0.03125,
+   "err": 0.0257,
+   "shipped": true,
+   "note": "FP8 e4m3 with an fp32 scale per 128 input values. SHIPPED: furiosa.kernels qwen3_6_35b_a3b (FP8) and mistral/qwen3_5 w8fa8f kernels contract on f8_e4 with dynamic activation quantization (real 8-bit compute). err MEASURED on Qwen4 layer 20: weight 0.0257, expert output 0.0434 (group size 128 vs whole row made no difference)"
   }
  },
  "edge_layers": {
@@ -102,7 +113,6 @@
   }
  ],
  "unmodelled": {
-  "fp8": "SHIPPED: f8_e4 weights x dynamically quantized f8_e4 activations (mistral w8fa8f, qwen3_5 mlp). Real 8-bit compute, not only storage. Not in the planner ladder: its speed benefit is not modelled and its error (~0.036) is above int8w",
   "i4": "ElementType i4 exists in TCL but no shipped kernel contracts on it; the INT4 TOPS figure is unconfirmed"
  }
 }

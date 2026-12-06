@@ -64,7 +64,7 @@ def load_state(keep_program=None):
 
 
 GIB = 2 ** 30
-QDEFAULT = dict(card_gib=48, reserve_gib=6, target_gib=42, avail_gib=100, allow_4bit=False, allow_host=True, drop_mtp=True, drop_vision=True)
+QDEFAULT = dict(card_gib=48, reserve_gib=6, target_gib=42, avail_gib=100, allow_4bit=False, allow_host=True, drop_mtp=True, drop_vision=True, shipped_only=False)
 # shortcut: card 48 GiB is the published RNGD HBM size, not read from the device; reserve 6 GiB for KV cache/activations is a guess
 
 
@@ -74,7 +74,7 @@ def quant_view():
     if not q.get("table"):
         return dict(empty=True, settings=dict(QDEFAULT, **{k: v for k, v in (q.get("settings") or {}).items() if k in QDEFAULT}))
     st = dict(QDEFAULT, **{k: v for k, v in (q.get("settings") or {}).items() if k in QDEFAULT})   # drop keys from older versions
-    pl = Q.plan(q["table"], st["target_gib"] * GIB, st["allow_4bit"], st["allow_host"], st["drop_mtp"], st["drop_vision"])
+    pl = Q.plan(q["table"], st["target_gib"] * GIB, st["allow_4bit"], st["allow_host"], st["drop_mtp"], st["drop_vision"], st["shipped_only"])
     return dict(name=q["name"], settings=st, plan=pl, exec=Q.exec_mode(pl["bf16_bytes"], st["avail_gib"] * GIB),
                 card_target_gib=st["card_gib"] - st["reserve_gib"])
 

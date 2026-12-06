@@ -222,13 +222,13 @@ function renderQuant(r){const st=r.settings;if(r.empty){$('qbody').innerHTML='<s
  <div>${p.feasible?'<span style="color:var(--ok)">목표 도달</span>':'<span class="bad">목표에 도달할 수 없음(허용된 방식으로는 최소 '+gb(p.npu_bytes)+')</span>'} · NPU ${gb(p.npu_bytes)} · 호스트 ${gb(p.host_bytes)} · 예상 손실 지표 ${p.expected_damage.toFixed(4)} <span class="mute">(우선값 기반 추정, 측정 오차 아님)</span></div>
  <div class="mute" style="margin:4px 0">${esc(r.exec.reason)}</div>
  <label><input type="checkbox" id="q4b" ${st.allow_4bit?'checked':''}> 4비트(MXFP4) 허용</label> <label><input type="checkbox" id="qh" ${st.allow_host?'checked':''}> 룩업 표를 호스트로</label>
- <label><input type="checkbox" id="qm" ${st.drop_mtp?'checked':''}> MTP 제외</label> <label><input type="checkbox" id="qv" ${st.drop_vision?'checked':''}> 비전 제외</label>
+ <label><input type="checkbox" id="qm" ${st.drop_mtp?'checked':''}> MTP 제외</label> <label title="SDK 커널이 있는 형식만(8비트=FP8)"><input type="checkbox" id="qs" ${st.shipped_only?'checked':''}> SDK 지원 형식만</label> <label><input type="checkbox" id="qv" ${st.drop_vision?'checked':''}> 비전 제외</label>
  <table style="margin-top:8px"><thead><tr><th>역할</th><th>원본</th><th>계획</th><th>방식(층 수)</th><th>비고</th></tr></thead><tbody>${rows}</tbody></table>`;
  const set=o=>j('/api/quant/settings',{method:'POST',body:JSON.stringify(o)}).then(renderQuant);
  $('qt').oninput=e=>{$('qtv').textContent=e.target.value+' GiB';clearTimeout(qTimer);qTimer=setTimeout(()=>set({target_gib:+e.target.value}),150)};
  $('qcard').onclick=()=>set({target_gib:st.card_gib-st.reserve_gib});
  $('qav').onchange=e=>{const v=parseFloat(e.target.value);if(v>0)set({avail_gib:v})};
  $('q4b').onchange=e=>set({allow_4bit:e.target.checked});$('qh').onchange=e=>set({allow_host:e.target.checked});
- $('qm').onchange=e=>set({drop_mtp:e.target.checked});$('qv').onchange=e=>set({drop_vision:e.target.checked})}
+ $('qs').onchange=e=>set({shipped_only:e.target.checked});$('qm').onchange=e=>set({drop_mtp:e.target.checked});$('qv').onchange=e=>set({drop_vision:e.target.checked})}
 $('qload').onclick=async()=>{const repo=$('qrepo').value.trim();if(!repo)return;$('qbody').textContent='헤더를 읽는 중…';const r=await j('/api/quant/table',{method:'POST',body:JSON.stringify({repo})});if(r.error){$('qbody').innerHTML='<span class="bad">'+esc(r.error)+'</span>';return}renderQuant(r)};
 </script>
