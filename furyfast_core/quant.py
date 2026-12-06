@@ -84,13 +84,21 @@ def plan(table, target_bytes, allow_4bit=False, allow_host=True, drop_mtp=True, 
 
     for i in state:
         push(i)
+    moves = []
     while total() > target_bytes and heap:
         _, i, n = heapq.heappop(heap)
         st = state[i]   # a queued move can be stale if the unit already moved
         if not ((n == "host" and st == "bf16") or (n in LADDER and st in LADDER and LADDER.index(n) == LADDER.index(st) + 1)):
             continue
+        moves.append((i, st, n))
         state[i] = n
         push(i)
+    if total() <= target_bytes:   # give back overshoot: undo the latest (worst damage per byte) moves that the target does not need
+        for i, frm, to in reversed(moves):
+            if state[i] == to:
+                state[i] = frm
+                if total() > target_bytes:
+                    state[i] = to
     host = sum(_bytes(u, "bf16") for i, u in enumerate(us) if state[i] == "host")
     damage = sqrt(sum(_damage(us[i], state[i], n_layers) ** 2 for i in state if state[i] in RULES["schemes"]))
     roles = {}

@@ -72,3 +72,15 @@ def test_slider_cli_and_agents_share_one_setting(url):
 
 def test_repo_name_is_validated(url):
     assert "error" in post(url, "/api/quant/table", dict(repo="../etc/passwd"))
+
+
+def test_no_overshoot_left_over_after_reaching_target():
+    for tgt, four in ((42, False), (18, True)):
+        for dv in (True, False):
+            p = Q.plan(T, tgt * G, allow_4bit=four, drop_vision=dv)
+            assert p["feasible"] and tgt * G - p["npu_bytes"] < 0.8 * G, (tgt, dv, p["npu_bytes"] / G)   # within one expert-layer step (~0.8 GiB) of the target
+
+
+def test_dropping_vision_lowers_damage_not_bytes_at_a_fixed_target():
+    a, b = Q.plan(T, 18 * G, allow_4bit=True, drop_vision=False), Q.plan(T, 18 * G, allow_4bit=True, drop_vision=True)
+    assert b["expected_damage"] <= a["expected_damage"] and abs(a["npu_bytes"] - b["npu_bytes"]) < 0.6 * G
