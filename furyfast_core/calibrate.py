@@ -28,6 +28,7 @@ def structure(op, T, strat, hw):
                 drivers=[f"{bound}-bound (연산강도 {ai:.0f} vs 경계 {ridge:.0f} FLOP/B)", f"타일 {tiles}개, 패딩 낭비 {waste:.0%}",
                          f"로컬 메모리 {use:.0%} 사용", f"재적재 트래픽 {traffic / minimal:.1f}배"])
 
+MIN_QUALITY = 0.7   # share of leave-one-out predictions within 0.5x..1.5x of the measurement; below this the fit is not offered
 MIN_ROWS = 8        # below this a fit is not trustworthy; callers keep the roofline prediction
 
 
@@ -74,8 +75,11 @@ def fit(ledger, cycles=False, prec=None):
         if pred > 0:
             ratios.append(y / pred)
     ratios.sort()
+    good = sum(0.5 <= r <= 1.5 for r in ratios) / len(ratios)
+    if good < MIN_QUALITY:
+        return None
     q = lambda t: ratios[min(len(ratios) - 1, int(t * len(ratios)))]
-    return dict(w=_solve([a for a, _ in rows], [b for _, b in rows]), n=len(rows), cycles=cycles, q=(q(0.1), q(0.9)), loo_median=ratios[len(ratios) // 2])
+    return dict(w=_solve([a for a, _ in rows], [b for _, b in rows]), n=len(rows), cycles=cycles, q=(q(0.1), q(0.9)), loo_median=ratios[len(ratios) // 2], quality=good)
 
 
 def predict(op, T, strat, hw, ledger, cycles=None):
@@ -91,3 +95,11 @@ def predict(op, T, strat, hw, ledger, cycles=None):
     lo, hi = mid * f["q"][0], mid * f["q"][1]
     return dict(mid=mid, lo=lo, hi=hi, info=dict(model="cycles+flops+bytes" if use else "flops+bytes", rows=f["n"], factor=list(f["q"]),
                                                  regime=structure(op, T, strat, hw)["regime"]))
+
+
+def why(ledger, prec, cycles=False):
+    """Plain reason for an absent prediction, shown instead of silently falling back."""
+    rows = _rows(ledger or [], cycles, prec)
+    if len(rows) < MIN_ROWS:
+        return f"{prec} 실측 {len(rows)}건(8건 미만)"
+    return f"{prec} 실측 {len(rows)}건이 있지만 크기만으로는 예측이 맞지 않아 예측을 내지 않음(점 하나씩 빼고 예측한 값이 0.5~1.5배 안에 든 비율 {MIN_QUALITY:.0%} 미만)"

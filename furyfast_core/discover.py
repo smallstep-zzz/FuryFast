@@ -29,7 +29,7 @@ def discover(src, hw, meas, tol, decisions=None, ledger=None):
         i = o["id"]
         pred, _ = op_cost(o, T, base, hw)
         peer = next((meas[x["id"]] for x in glist[gid[i]] if x["id"] in meas), None)
-        cal = None
+        cal = note = None
         sp = SPREAD["matmul" if o["op"] == "matmul" else "other"]
         if i in meas:
             mid, lo, hi, src_ = meas[i], meas[i] * .97, meas[i] * 1.03, "measured"
@@ -40,8 +40,10 @@ def discover(src, hw, meas, tol, decisions=None, ledger=None):
             cal = C.predict(o, T, base, hw, ledger) if o["op"] == "matmul" else None
             if cal:
                 mid, lo, hi = cal["mid"], cal["lo"], cal["hi"]
+            elif o["op"] == "matmul" and ledger:
+                note = C.why(ledger, base["precision"])
         st = C.structure(o, T, base, hw) if o["op"] == "matmul" else None
-        est[i] = dict(structure=st, calibration=cal if src_ == "predicted" and o["op"] == "matmul" else None, id=i, op=o["op"], shape=list(T[o["output"]][0]), group=gid[i], count=len(glist[gid[i]]),
+        est[i] = dict(structure=st, calibration_note=note, calibration=cal if src_ == "predicted" and o["op"] == "matmul" else None, id=i, op=o["op"], shape=list(T[o["output"]][0]), group=gid[i], count=len(glist[gid[i]]),
                       mid=mid, lo=lo, hi=hi, source=src_, pred=pred, ideal=ideal_s(o, T, base, hw))
     tot = sum(e["mid"] for e in est.values())
     for e in est.values():

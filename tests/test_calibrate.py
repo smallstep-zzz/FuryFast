@@ -60,3 +60,13 @@ def test_discover_uses_fit_and_marks_it_predicted():
 
 def test_invalid_record_rejected():
     assert not C.valid(dict(m=1, k=2, n=3, latency_s=0)) and C.valid(dict(m=1, k=2, n=3, latency_s=1e-5))
+
+
+FP32 = json.loads((Path(__file__).parent / "fixtures/rngd/ledger_fp32.json").read_text())
+
+
+def test_poor_fit_is_withheld_with_a_reason():
+    assert C.fit(FP32, prec="fp32") is None                    # fp32 timings are not predictable from size on this path
+    assert "맞지 않아" in C.why(FP32, "fp32") and "8건 미만" in C.why(LED[:3], "bf16")
+    op, T = mm(MLP)
+    assert C.predict(op, T, dict(BASE, precision="fp32"), HW, FP32) is None
