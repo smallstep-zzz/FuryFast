@@ -72,8 +72,8 @@ def quant_view():
     """The plan for the current table and settings; the browser slider, the CLI and agents all change the same settings."""
     q = S["quant"]
     if not q.get("table"):
-        return dict(empty=True, settings=dict(QDEFAULT, **(q.get("settings") or {})))
-    st = dict(QDEFAULT, **(q.get("settings") or {}))
+        return dict(empty=True, settings=dict(QDEFAULT, **{k: v for k, v in (q.get("settings") or {}).items() if k in QDEFAULT}))
+    st = dict(QDEFAULT, **{k: v for k, v in (q.get("settings") or {}).items() if k in QDEFAULT})   # drop keys from older versions
     pl = Q.plan(q["table"], st["target_gib"] * GIB, st["allow_4bit"], st["allow_host"], st["drop_mtp"], st["drop_vision"])
     return dict(name=q["name"], settings=st, plan=pl, exec=Q.exec_mode(pl["bf16_bytes"], st["avail_gib"] * GIB),
                 card_target_gib=st["card_gib"] - st["reserve_gib"])
