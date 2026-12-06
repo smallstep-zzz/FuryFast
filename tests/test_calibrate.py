@@ -11,6 +11,9 @@ MLP = json.loads(files("furyfast_core").joinpath("examples/mlp.json").read_text(
 LED = json.loads((Path(__file__).parent / "fixtures/rngd/ledger.json").read_text())   # real npu1 bf16 measurements
 
 
+BF = dict(BASE, precision="bf16")
+
+
 def mm(prog):
     _, T = load(prog)
     return next(o for o in prog["program"]["operations"] if o["op"] == "matmul"), T
@@ -24,7 +27,7 @@ def test_structure_counts_tiles_and_padding():
 
 def test_too_small_ledger_changes_nothing():
     op, T = mm(MLP)
-    assert C.predict(op, T, BASE, HW, LED[:7]) is None and C.predict(op, T, BASE, HW, []) is None
+    assert C.predict(op, T, BF, HW, LED[:7]) is None and C.predict(op, T, BF, HW, []) is None
 
 
 def test_fit_predicts_known_points_within_its_interval():
@@ -38,14 +41,19 @@ def test_fit_predicts_known_points_within_its_interval():
     assert inside >= 0.75 * len(LED)
 
 
+def test_other_precision_gets_no_prediction():
+    op, T = mm(MLP)
+    assert C.predict(op, T, dict(BASE, precision="fp32"), HW, LED) is None
+
+
 def test_cycles_model_used_only_when_cycles_known():
     op, T = mm(MLP)
-    assert C.predict(op, T, BASE, HW, LED)["info"]["model"] == "flops+bytes"
-    assert C.predict(op, T, BASE, HW, LED, cycles=20000)["info"]["model"] == "cycles+flops+bytes"
+    assert C.predict(op, T, BF, HW, LED)["info"]["model"] == "flops+bytes"
+    assert C.predict(op, T, BF, HW, LED, cycles=20000)["info"]["model"] == "cycles+flops+bytes"
 
 
 def test_discover_uses_fit_and_marks_it_predicted():
-    d = discover(MLP, HW, {}, 1e-4, None, LED)
+    d = discover(dict(MLP, strategy=BF), HW, {}, 1e-4, None, LED)
     first = next(o for o in d["ops"] if o["op"] == "matmul")
     assert first["source"] == "predicted" and first["calibration"]["info"]["rows"] == 27
 

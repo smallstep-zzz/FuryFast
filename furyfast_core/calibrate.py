@@ -56,14 +56,14 @@ def _solve(X, y, ridge=1e-6):
     return [A[i][p] / A[i][i] for i in range(p)]
 
 
-def _rows(ledger, with_cycles):
+def _rows(ledger, with_cycles, prec=None):
     return [(_feat(r["m"], r["k"], r["n"], r.get("precision", "fp32"), r["cycles"] if with_cycles else None), r["latency_s"] * 1e6)
-            for r in ledger if valid(r) and (not with_cycles or isinstance(r.get("cycles"), (int, float)))]
+            for r in ledger if valid(r) and (prec is None or r.get("precision", "fp32") == prec) and (not with_cycles or isinstance(r.get("cycles"), (int, float)))]
 
 
-def fit(ledger, cycles=False):
+def fit(ledger, cycles=False, prec=None):
     """Coefficients plus the interval factors (q10, q90 of measured/predicted on leave-one-out), or None if too few rows."""
-    rows = _rows(ledger or [], cycles)
+    rows = _rows(ledger or [], cycles, prec)
     if len(rows) < MIN_ROWS:
         return None
     ratios = []
@@ -81,8 +81,9 @@ def fit(ledger, cycles=False):
 def predict(op, T, strat, hw, ledger, cycles=None):
     """(mid, lo, hi, info) seconds for one matmul, or None when the ledger is too small."""
     m, k, n = mm_dims(op, T)
-    use = cycles is not None and fit(ledger, True)
-    f = use or fit(ledger)
+    p = strat["precision"]   # a fit never crosses precisions: bf16 timings say nothing about fp32
+    use = cycles is not None and fit(ledger, True, p)
+    f = use or fit(ledger, False, p)
     if not f:
         return None
     x = _feat(m, k, n, strat["precision"], cycles if use else None)
