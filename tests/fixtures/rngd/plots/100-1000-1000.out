@@ -1,0 +1,3 @@
+fury-event {"event": "start", "user": "dongjin", "cmd": "furiosa-tcc --target-npu renegade-8pe --evaluate-tcl --tcl-plot plots/100-1000-1000.json plots/100-1000-1000.tc", "at": 1796514624}
+32223
+fury-event {"event": "done", "user": "dongjin", "cmd": "furiosa-tcc --target-npu renegade-8pe --evaluate-tcl --tcl-plot plots/100-1000-1000.json plots/100-1000-1000.tc", "at": 1796514624, "rc": 0, "reason": "done", "ok": true, "seconds": 0, "peak_gib": 0.0}

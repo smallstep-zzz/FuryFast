@@ -153,7 +153,7 @@ function detail(){
   $('detail').innerHTML=`<dl class="kv"><dt>연산</dt><dd>${esc(o.id)} · ${o.op} ${JSON.stringify(o.shape)}</dd><dt>같은 모양</dt><dd>${o.count}개</dd>
    <dt>시간</dt><dd>${us(o.mid)} <span class="mute">(${us(o.lo)}~${us(o.hi)}) · ${SRC[o.source]}</span></dd><dt>전체 비중</dt><dd>${pc(o.share)}</dd>
    <dt>예측</dt><dd>${us(o.pred)}</dd><dt>이상적(롤라인)</dt><dd>${us(o.ideal)} → 효율 ${pc(o.efficiency)}</dd>${o.structure?`<dt>구조 점검</dt><dd>${o.structure.drivers.map(esc).join('<br>')}<br><span class="mute">영역 ${esc(o.structure.regime)}</span></dd>`:''}
-   <dt>예측 근거</dt><dd>${o.calibration?`이전 실측 ${o.calibration.info.neighbours}건${o.calibration.info.same_regime?' (같은 영역)':' (다른 영역 — 구간 넓힘)'}, 보정계수 ${o.calibration.info.factor.map(x=>x.toFixed(2)).join('~')}`:'<span class="mute">이전 실측 없음 — 구조 계산만(임시 하드웨어 값)</span>'}</dd></dl>
+   <dt>예측 근거</dt><dd>${o.calibration?`NPU 실측 ${o.calibration.info.rows}건으로 맞춘 ${o.calibration.info.model} 모델, 구간 계수 ${o.calibration.info.factor.map(x=>x.toFixed(2)).join('~')} (점 하나씩 빼고 예측한 오차의 10~90%)`:'<span class="mute">실측 장부 8건 미만 — 롤라인 구조 계산만(임시 하드웨어 값)</span>'}</dd></dl>
    <div style="margin-top:8px">측정값(μs) <input type="text" id="mv" placeholder="${(o.mid*1e6).toFixed(1)}"> <button id="mset">입력</button> <button id="mclr">지움</button></div>
    <div class="mute">${o.count>1?`같은 모양 ${o.count}개에 대표값으로 적용됩니다.`:''}</div>`;
   $('mset').onclick=()=>measure(sel,parseFloat($('mv').value)/1e6);$('mclr').onclick=()=>measure(sel,null)}

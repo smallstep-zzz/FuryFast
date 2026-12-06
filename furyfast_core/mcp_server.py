@@ -80,7 +80,7 @@ def submit_device_profile(target: str, path: str) -> str:
 
 @mcp.tool()
 def submit_ledger(path: str) -> str:
-    """Earlier matmul measurements (JSON list of {m,k,n,precision?,tile?,latency_s,source}). Unmeasured matmuls are then predicted from the same-regime neighbours with their spread as the interval."""
+    """Earlier matmul measurements (JSON list of {m,k,n,precision?,tile?,latency_s,source}). With 8+ rows, unmeasured matmuls are predicted by a fit on them; the interval is the leave-one-out error spread. Optional per-row `cycles` (furiosa-tcc --evaluate-tcl) and `compile_s` are kept."""
     return tj(call("/api/ledger", dict(records=json.load(open(path)))))
 
 

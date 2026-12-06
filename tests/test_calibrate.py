@@ -1,5 +1,6 @@
 import json
 from importlib.resources import files
+from pathlib import Path
 from furyfast_core import calibrate as C
 from furyfast_core.discover import discover
 from furyfast_core.ir import load
@@ -7,6 +8,7 @@ from furyfast_core.optimize import BASE
 
 HW = json.loads(files("furyfast_core").joinpath("hardware.json").read_text())
 MLP = json.loads(files("furyfast_core").joinpath("examples/mlp.json").read_text())
+LED = json.loads((Path(__file__).parent / "fixtures/rngd/ledger.json").read_text())   # real npu1 bf16 measurements
 
 
 def mm(prog):
@@ -17,25 +19,35 @@ def mm(prog):
 def test_structure_counts_tiles_and_padding():
     op, T = mm(MLP)
     s = C.structure(op, T, dict(BASE, tile=[64, 64, 64]), HW)
-    m, k, n = s["m"], s["k"], s["n"]
-    assert s["tiles"] == -(-m // 64) * -(-n // 64) * -(-k // 64) and 0 <= s["pad_waste"] < 1 and s["regime"]
+    assert s["tiles"] == -(-s["m"] // 64) * -(-s["n"] // 64) * -(-s["k"] // 64) and 0 <= s["pad_waste"] < 1 and s["regime"]
 
 
-def test_no_ledger_changes_nothing():
+def test_too_small_ledger_changes_nothing():
     op, T = mm(MLP)
-    assert C.predict(op, T, BASE, HW, []) is None and discover(MLP, HW, {}, 1e-4)["summary"]["total"]["mid"] > 0
+    assert C.predict(op, T, BASE, HW, LED[:7]) is None and C.predict(op, T, BASE, HW, []) is None
 
 
-def test_ledger_scales_prediction_and_gives_interval():
+def test_fit_predicts_known_points_within_its_interval():
+    f = C.fit(LED)
+    assert f["n"] == 27 and 0.9 < f["loo_median"] < 1.2 and f["q"][0] < 1 < f["q"][1]
+    inside = 0
+    for r in LED:                       # in-sample coverage only; leave-one-out numbers are in the fit itself
+        T = {"a": ([r["m"], r["k"]], "bf16"), "b": ([r["k"], r["n"]], "bf16"), "c": ([r["m"], r["n"]], "bf16")}
+        p = C.predict({"op": "matmul", "inputs": ["a", "b"], "output": "c"}, T, dict(BASE, precision="bf16"), HW, LED)
+        inside += p["lo"] <= r["latency_s"] <= p["hi"]
+    assert inside >= 0.75 * len(LED)
+
+
+def test_cycles_model_used_only_when_cycles_known():
     op, T = mm(MLP)
-    s = C.structure(op, T, BASE, HW)
-    base_mid = discover(MLP, HW, {}, 1e-4)["ops"][0]
-    led = [dict(m=s["m"], k=s["k"], n=s["n"], latency_s=2e-4), dict(m=s["m"], k=s["k"], n=s["n"], latency_s=4e-4)]
-    p = C.predict(op, T, BASE, HW, led)
-    assert p["info"]["same_regime"] and p["lo"] < p["mid"] < p["hi"]
-    d = discover(MLP, HW, {}, 1e-4, None, led)
+    assert C.predict(op, T, BASE, HW, LED)["info"]["model"] == "flops+bytes"
+    assert C.predict(op, T, BASE, HW, LED, cycles=20000)["info"]["model"] == "cycles+flops+bytes"
+
+
+def test_discover_uses_fit_and_marks_it_predicted():
+    d = discover(MLP, HW, {}, 1e-4, None, LED)
     first = next(o for o in d["ops"] if o["op"] == "matmul")
-    assert first["calibration"]["info"]["neighbours"] == 2 and first["source"] == "predicted"
+    assert first["source"] == "predicted" and first["calibration"]["info"]["rows"] == 27
 
 
 def test_invalid_record_rejected():
