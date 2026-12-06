@@ -84,3 +84,9 @@ def test_no_overshoot_left_over_after_reaching_target():
 def test_dropping_vision_lowers_damage_not_bytes_at_a_fixed_target():
     a, b = Q.plan(T, 18 * G, allow_4bit=True, drop_vision=False), Q.plan(T, 18 * G, allow_4bit=True, drop_vision=True)
     assert b["expected_damage"] <= a["expected_damage"] and abs(a["npu_bytes"] - b["npu_bytes"]) < 0.6 * G
+
+
+def test_kept_vision_and_mtp_are_not_shrunk_for_free():
+    p = Q.plan(T, 33 * G, allow_4bit=True, allow_host=False, drop_mtp=False, drop_vision=False)
+    sch = {r["role"]: r["schemes"] for r in p["roles"]}
+    assert p["feasible"] and "mxfp4" not in sch["vision"] and "mxfp4" not in sch["mtp"]     # at most the milder int8w while they are kept

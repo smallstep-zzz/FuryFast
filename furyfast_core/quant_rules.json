@@ -37,14 +37,16 @@
    "match": "^mtp\\.",
    "sens": 0.0,
    "drop": true,
-   "note": "speculative-decoding head; dropped from NPU residency unless asked"
+   "note": "speculative-decoding head; dropped from NPU residency unless asked (when kept, sens_if_kept applies: quantizing it is NOT free)",
+   "sens_if_kept": 3.0
   },
   {
    "role": "vision",
    "match": "visual|vision",
    "sens": 0.0,
    "drop": true,
-   "note": "vision tower; dropped for text-only serving"
+   "note": "vision tower; dropped for text-only serving (when kept, sens_if_kept applies: quantizing it is NOT free)",
+   "sens_if_kept": 3.0
   },
   {
    "role": "lookup_table",

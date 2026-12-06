@@ -45,7 +45,8 @@ def units(table, n_layers=None):
 def _damage(u, scheme, n_layers):
     e = RULES["edge_layers"]
     edge = u["layer"] is not None and (u["layer"] < e["count"] or u["layer"] >= n_layers - e["count"])
-    return u["rule"]["sens"] * (e["factor"] if edge else 1.0) * RULES["schemes"][scheme]["err"]
+    sens = u["rule"].get("sens_if_kept", u["rule"]["sens"])   # a dropped-role that is kept is not free to quantize
+    return sens * (e["factor"] if edge else 1.0) * RULES["schemes"][scheme]["err"]
 
 
 def _bytes(u, scheme):
