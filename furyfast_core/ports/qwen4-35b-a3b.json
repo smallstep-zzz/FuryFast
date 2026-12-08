@@ -1,0 +1,393 @@
+{
+ "name": "Qwen/Qwen4-35B-A3B → RNGD 1장(npu1)",
+ "updated": "2026-12-07",
+ "before": {
+  "summary": "원본 bf16 약 67GB. 카드 1장(48GiB)에 올라가지 않음. 하이퍼커넥션·선형어텐션·256 전문가 등 기존 도구가 다루지 않는 구조.",
+  "metrics": [
+   [
+    "원본 크기(bf16)",
+    "≈67 GB"
+   ],
+   [
+    "카드 용량",
+    "48 GiB"
+   ],
+   [
+    "NPU 실행",
+    "불가"
+   ]
+  ]
+ },
+ "decisions": [
+  {
+   "what": "목표 메모리 42GiB",
+   "why": "카드 48GiB에서 KV·상태·작업 공간 여유 확보",
+   "reversible": true,
+   "change": "quant 설정 target_gib"
+  },
+  {
+   "what": "전문가 31개 레이어 int8w, 양 끝 9개 레이어 bf16",
+   "why": "측정 오차: int8w 가중치 0.84% / 전문가 출력 1.46% (FP8 4.34%, MXFP4 20.1%)",
+   "reversible": true,
+   "change": "bench/qwen4_plan42.json"
+  },
+  {
+   "what": "어텐션·라우터·혼합 가중치는 bf16 유지",
+   "why": "full attention int8은 오차 1.2%로 민감, 라우터는 never",
+   "reversible": true,
+   "change": "quant_rules.json"
+  },
+  {
+   "what": "n-gram 테이블(41GB)은 호스트 조회",
+   "why": "행 조회라 오차 누적 없음, 토큰당 4KB만 이동",
+   "reversible": true,
+   "change": "scheme host"
+  },
+  {
+   "what": "MTP·비전 제거",
+   "why": "텍스트 전용 서비스",
+   "reversible": true,
+   "change": "plan(drop_mtp, drop_vision)"
+  },
+  {
+   "what": "전문가를 4개씩 묶은 그룹 엔트리로 분리, 호스트가 선택된 그룹만 호출",
+   "why": "전체 256 전문가를 항상 계산해 토큰당 1.3초 소모",
+   "reversible": true,
+   "change": "bench/qwen4_native.py GROUP"
+  },
+  {
+   "what": "원본 텐서·PLE 테이블을 /root/.cache 디스크에 캐시",
+   "why": "재다운로드 방지(네트워크 상한 ≈100MiB/s)",
+   "reversible": true,
+   "change": "FF_SRC_CACHE"
+  },
+  {
+   "what": "FuryNo5 main(d23644b)+int8 규칙을 서버 /root/dongjin/fn5-latest에 구성, FHA는 최신(84b7191)",
+   "why": "서버 기존 사본(fn5-int8)이 main보다 3개 파일 뒤처짐",
+   "reversible": true,
+   "change": "FN5 환경변수"
+  },
+  {
+   "what": "통컴파일 번들 실행은 어댑터 엔진 방식(선택: 사용자)",
+   "why": "YOLO26 어댑터 선례, 상태·외부 가중치 직접 처리",
+   "reversible": true,
+   "change": "bench/qwen4_engine.py"
+  },
+  {
+   "what": "KV 캐시를 FP8(e4m3)+토큰·헤드별 bf16 스케일로 저장, 32768토큰 청크 단위",
+   "why": "bf16 KV로는 262144 이상이 카드 용량에 안 들어감. FP8이면 KV가 절반(1M 기준 22.5→12.6 GiB 계산값)",
+   "reversible": true,
+   "change": "bench/qwen4_port.py KVW=fp8, FF_KVCH"
+  },
+  {
+   "what": "풀 어텐션을 pre / chunk / post 3개 프로그램으로 분리",
+   "why": "청크 4개 이상을 한 그래프에 넣으면 컴파일러 memory explosion",
+   "reversible": true,
+   "change": "FA8Pre·FA8Chunk·FA8Post"
+  },
+  {
+   "what": "아직 채워지지 않은 청크와 QSA 점수 계산은 호출 자체를 건너뜀",
+   "why": "토큰당 프로그램 호출이 181번이고 호출마다 0.2ms 하한이 있어 호출 수가 곧 지연",
+   "reversible": true,
+   "change": "forward_token active/dense"
+  },
+  {
+   "what": "QSA 인덱서를 세그먼트 프로그램(prep · 구간 점수 · 임계값 · 마스크)으로 분할",
+   "why": "한 프로그램으로 524288을 컴파일하면 메모리 130GiB. topk를 다른 방식으로 대체하는 시도(이분·그룹·히스토그램)는 모두 실패",
+   "reversible": true,
+   "change": "FF_QSA_SEG=1, bench/qwen4_port.py QSAPrep·QSAScore·QSAThr·QSAMask"
+  },
+  {
+   "what": "요청별 상태는 데몬이 소유하고 유휴 요청은 호스트로 스왑, 긴 프롬프트 접두는 호스트 RAM에 캐시",
+   "why": "NPU 호출이 직렬이라 호스트 메모리를 활용하는 길은 스왑과 접두 재사용뿐(262144 prefill 약 5시간)",
+   "reversible": true,
+   "change": "QWEN4_RESIDENT, QWEN4_PREFIX_*"
+  }
+ ],
+ "measured": [
+  {
+   "what": "NPU 상주",
+   "value": "41.3 GiB (호스트 39.1 GiB)"
+  },
+  {
+   "what": "양자화 시간(스레드 10, 파이프라인)",
+   "value": "11분 (직렬 22분, 결과 동일)"
+  },
+  {
+   "what": "네트워크 상한",
+   "value": "≈100 MiB/s (xet·병렬 범위 읽기 모두 동일)"
+  },
+  {
+   "what": "40레이어 토큰 일치",
+   "value": "torch 경로 = fxbX 경로 (12토큰 동일)"
+  },
+  {
+   "what": "속도: torch 경로",
+   "value": "≈67 ms/token"
+  },
+  {
+   "what": "속도: fxbX 패키지(개선 전)",
+   "value": "≈2.1 s/token (전문가 1.3 s, 선형 0.14 s, 라우터 0.05 s, 풀 어텐션 0.05 s)"
+  },
+  {
+   "what": "속도: fxbX 패키지(그룹 엔트리, 40레이어)",
+   "value": "≈724 ms/token (≈1.4 token/s), 기존 2,083 ms 대비 2.9배, 토큰 12개 기존과 동일"
+  },
+  {
+   "what": "토큰당 시간 구성(40레이어 그룹 패키지)",
+   "value": "전문가 그룹 326 ms · 선형 어텐션 163 · bf16 전문가+공유 108 · PLE 89 · 라우터 57 · 풀 어텐션 52 · 헤드 2"
+  },
+  {
+   "what": "내보내기(컴파일)",
+   "value": "9,102초(약 2.5시간), 엔트리 약 2,100개, 고유 커널 174개, 실패 없음"
+  },
+  {
+   "what": "통컴파일 시험(FuryNo5 main build_whole, 컴파일 전용)",
+   "value": "전문가 그룹 1유닛 11초(기존 17커널), 라우터 1유닛 9초(기존 28), 선형 어텐션 1유닛 24초(기존 112). 이분 불필요. NPU 실행·패키징은 아직"
+  },
+  {
+   "what": "통컴파일 팩 만들기",
+   "value": "280초(층 종류별 프로그램 6개 컴파일 + 가중치 저장), 팩 43GB(/root/.cache/furyfast/q4pack)"
+  },
+  {
+   "what": "통컴파일 엔진 구간별 시간(구간마다 동기화, 합 76 ms)",
+   "value": "MoE 블록 58.9 · 선형 어텐션 6.4 · PLE(호스트) 6.1 · 풀 어텐션 2.1 · 헤드 1.4 · 임베딩/업로드 1.1 ms. MoE가 77%: 256개 전문가를 모두 계산해 토큰마다 약 39GB 읽음(≈0.66 TB/s)"
+  },
+  {
+   "what": "MoE 블록 층별 시간(통컴파일 엔진)",
+   "value": "bf16 전문가 층 9개: 층당 3.06 ms(합 26.6) · int8 전문가 층 31개: 층당 1.03 ms(합 31.8). int8이 3배 빠름(읽는 양 절반 + 대역 효율 0.83 대 0.52 TB/s)"
+  },
+  {
+   "what": "KV 캐시",
+   "value": "풀 어텐션 10개 층은 K/V를 장치에 두고 원-핫으로 갱신, 선형 어텐션 30개 층은 순환 상태. 컴파일 시점 고정 길이 128토큰(LMAX). 128 초과·2048 초과(인덱서)는 미검증"
+  },
+  {
+   "what": "속도: 통컴파일 엔진 + 희소 전문가(40레이어)",
+   "value": "≈16.6 ms/token (≈60 token/s). 밀집 69.5 대비 4.2배, 최초 2,083 ms 대비 125배. 전문가 층 MoE: int8 1.03→0.146 ms, bf16 3.04→0.150 ms(층 단위, 출력 동일)"
+  },
+  {
+   "what": "희소 전문가 정확도",
+   "value": "블록 단위(실제 은닉 상태 48개): 밀집과 48행 중 45행 비트 동일·최대 0.15% 차이, 둘 다 fp32 기준값과 약 1%. 전체 로짓(49위치): top-1 일치 91.8%, 평균 KL 0.014, 다음 토큰 NLL 밀집 1.817 / 희소 1.785. 40층을 지나며 작은 bf16 차이가 증폭돼 생성 문장은 달라질 수 있음"
+  },
+  {
+   "what": "전 층 int8(개선 2번)",
+   "value": "속도 동일 16.6 ms/token(희소에서는 bf16·int8 모두 0.15 ms/층), 메모리 약 7GB 절약(약 34GiB 추정). 정확도: NLL 1.803, top-1 일치 91.8%(49위치, 표본 작아 약한 근거). 속도 이득은 없고 메모리 이득만 있음"
+  },
+  {
+   "what": "긴 컨텍스트(QSA 인덱서 포함)",
+   "value": "컨텍스트별 팩 빌드·디코드(토큰당): 128→17ms, 2048→14.5ms, 8192→35ms, 32768→43ms, 131072→49ms(요청 1개). 2051토큰 이하는 밀집과 같고 그 위는 HF와 같은 QSA 선택(CPU 비교: 90위치 중 89개 일치, 1개는 점수 동률). 3000토큰 앞의 코드를 NPU에서 찾아냄. 262144는 컴파일되지만 가중치 36GiB+KV 5.6GiB가 장치 메모리를 넘어 적재 불가"
+  },
+  {
+   "what": "vLLM 서빙",
+   "value": "no5_vllm 플러그인(무수정)+qwen4_daemon. 컨텍스트 128·2048·8192·131072에서 단독=참조 토큰, 동시 요청 동일, 20연속 실패 0, 초과 길이·logprobs 400, chat·스트리밍·시드 재현 통과. 요청 슬롯은 요청당 KV 크기로 자동 결정(131072는 1개). NPU 호출이 직렬이라 처리량 이득은 없음"
+  },
+  {
+   "what": "컨텍스트 262144(1차 한계 돌파)",
+   "value": "KV 쓰기 index_copy + 어텐션·헤드 int8로 262144 적재 성공: 팩 34GB, 디코드 63ms/토큰, vLLM 종단 검사 통과(슬롯 1개). 정확도 NLL 0.874·top-1 80.4%(기준 0.863·81.9%). 그래프 안 KV int8/fp8 저장은 이 SDK 컴파일러가 거부(하드웨어 Cast Engine은 존재, 낮추기 미연결 추정) — FuryNo5 구현 후보"
+  },
+  {
+   "what": "FP8 KV 캐스트 조사",
+   "value": "이 SDK에서 f32→fp8(e4m3)·fp8→f32, 스케일 계산, where로 한 칸 쓰기, fp8 캐시 읽기가 NPU에서 비트 동일. 막힌 것: fp8 index_copy/index_put, view(dtype), bf16↔fp8 직접 캐스트(f32 경유로 우회). 엔진 경로는 FuryNo5 수정 없이 fp8 KV 구현 가능. 이전 '캐스트 불가' 판단은 틀렸고 원인은 fp8 index_copy 조합이었음"
+  },
+  {
+   "what": "FP8 KV 262144",
+   "value": "팩 q4pack_256k_f8: NLL 0.8661(bf16 KV 0.874), vLLM 종단 통과. 가득 찬 위치 기준 약 60 ms/토큰"
+  },
+  {
+   "what": "디코드 호출 줄이기(짧은 위치)",
+   "value": "청크·QSA 건너뛰기 + MoE 융합으로 59.7 → 20.2 ms/토큰(팩 q4pack_256k_f8b). 긴 위치의 병목은 QSA topk(호출당 3.2ms 중 2.7ms)"
+  },
+  {
+   "what": "QSA topk 대체 시도",
+   "value": "이분 24단계: 컴파일 30분 이상(포기) · 16그룹: 메모리 80GiB에서 가드 중단 · 히스토그램: CPU 마스크는 topk와 200/200 동일하나 NPU 컴파일 오류. 모두 실패, 기본 topk 유지"
+  },
+  {
+   "what": "접두 캐시·요청 스왑(NPU)",
+   "value": "검사 통과. 슬림 vLLM 환경(2.4GB, CPU torch)으로 종단 검사 통과(단독=기준, 동시 동일, 20연속 실패 0, 초과·logprobs 400, chat·스트리밍·시드). 단 동시 4요청 111.8초(0.3 tok/s): 스왑 비용 의심, 미분석"
+  },
+  {
+   "what": "컨텍스트 524288 (QSA 세그먼트)",
+   "value": "2차 팩 q4pack_512k_f8t(구간 4청크 묶음, 임계값 프로그램은 구간 2개 이상일 때만): 빌드 16분, NLL 0.8720, 6032토큰 needle 정답, prefill 39 ms/토큰, 6000토큰 위치 디코드 45~53 ms(1차 팩은 63~93 ms). 1차 팩 q4pack_512k_f8s: 빌드 25분(메모리 80GiB 가드 이내, 단일 QSA 컴파일은 130GiB로 불가). 구간 2개 이상(위치 131072 초과) 경로는 140000토큰 needle로 검증 중"
+  },
+  {
+   "what": "KV 용량 계산(FP8, 풀 어텐션 10층)",
+   "value": "262144 약 3.2 GiB · 524288 약 6.3 GiB · 1M 약 12.6 GiB(bf16이면 22.5 GiB). 가중치 약 36 GiB가 있어 1M은 카드 1장(48GiB)에 들어가지 않음(가중치 28GiB 미만 필요). 계산값"
+  },
+  {
+   "what": "컨텍스트 98304(32768×3청크, 현재 상한)",
+   "value": "팩 q4pack_96k_f8t: 빌드 14분, NLL 0.8659(top-1 81.9%), 20032토큰 needle 정답, prefill 40.5 ms/토큰(2만 토큰 13.5분), 디코드 40~43 ms, 슬롯 교차 3/3 일치, vLLM 종단 통과(동시 4.3 tok/s)"
+  }
+ ],
+ "pending": [
+  "청크 prefill: Julia-2에서 만든 64토큰 마이크로 청크(FuryLab julia-2/chunk, 32k 약 61초)를 Qwen4에 옮기기. MoE·QSA·하이퍼커넥션은 새로 설계 필요",
+  "FuryNo5 int8 규칙 PR(브랜치 int8-weight-cast)",
+  "fxbX 접힘 수정 PR(브랜치 skip-expanding-fold) 및 임시 tick 상태 제거",
+  "fxbx 어댑터·HF 게시(사용자 결정 필요)",
+  "MTP 속도 이득용 fxbX 수정 점검 완료(docs/QWEN4_PLAN.md 5절): 상태 롤백·다중 토큰 엔트리·은닉 상태 출력 필요, MoE는 전문가 합집합으로 이득 제한",
+  "통컴파일 엔진을 fxbx 어댑터로 패키징(fxbx run/serve), 장치 안 top-k와 희소 전문가는 필요 시 추가, PLE 호스트 시간 확인",
+  "fxbx 어댑터 패키징(fxbx serve --backend vllm, 패키지 serving 선언), 선형 어텐션 약 6ms·PLE 약 6ms 병목, 더 큰 평가셋 정확도",
+  "동시 요청 스왑 비용 분석(4요청 0.3 tok/s)",
+  "fxbX가 vLLM 역할을 직접 수행(--backend vllm, 어댑터를 패키지에 포함): Qwen4는 아직 fxbx 패키지가 아니라 시작 전"
+ ],
+ "id": "qwen4-35b-a3b",
+ "proposals": [
+  {
+   "id": "memory",
+   "title": "NPU 상주 용량을 더 줄일까",
+   "detail": "지금 41.3GiB. bf16으로 남은 전문가 레이어 9개(0,1,33~39, 레이어당 약 1.6GB)를 int8로 바꾸면 레이어당 약 0.8GB 줄지만, 양 끝 레이어는 민감해 오차가 커질 수 있습니다. 바꾼 뒤에는 토큰 일치·로짓 오차를 다시 확인합니다.",
+   "recommended": "mid",
+   "options": [
+    {
+     "id": "keep",
+     "label": "그대로 41.3GiB",
+     "effect": "변경 없음"
+    },
+    {
+     "id": "mid",
+     "label": "33~37층 int8 → 약 37.3GiB",
+     "effect": "약 4GB 절약, 양 끝 4개 층(0,1,38,39)은 bf16 유지"
+    },
+    {
+     "id": "all",
+     "label": "전 층 int8 → 약 34.1GiB",
+     "effect": "약 7.2GB 절약, 양 끝 층 오차 증가 가능"
+    }
+   ]
+  },
+  {
+   "id": "mtp",
+   "title": "MTP(추측 디코딩 헤드, 1.7GB bf16)",
+   "detail": "포팅이 불가능했던 것이 아니라 지금까지 시도하지 않고 제외한 항목입니다. 한 층짜리 구조라 소규모로 NPU에 올려 정확도(원래 예측과 일치율)와 수락률을 먼저 재볼 수 있습니다. 실제 속도 이득은 검증 루프(한 번에 여러 토큰 검증)가 있어야 나오는데, 지금 fxbX 실행기는 토큰 하나씩 프리필·디코드라 그 부분이 추가 작업입니다.",
+   "recommended": "test",
+   "options": [
+    {
+     "id": "drop",
+     "label": "계속 제외",
+     "effect": "메모리 변화 없음"
+    },
+    {
+     "id": "test",
+     "label": "소규모 시험만 (메모리 영향 없음)",
+     "effect": "MTP 한 층을 NPU에서 돌려 수락률 측정 후 다시 결정"
+    },
+    {
+     "id": "add",
+     "label": "시험 없이 포함",
+     "effect": "약 +0.9~1.7GB, 검증 루프 없으면 속도 이득 없음"
+    }
+   ]
+  },
+  {
+   "id": "vision",
+   "title": "비전 타워(0.9GB bf16)",
+   "detail": "용량은 작지만 이미지 전처리·타워 포팅·멀티모달 위치 계산이 함께 필요해 용량 대비 작업이 큽니다. 텍스트 서비스만이면 이득이 없습니다.",
+   "recommended": "later",
+   "options": [
+    {
+     "id": "drop",
+     "label": "계속 제외",
+     "effect": "텍스트 전용"
+    },
+    {
+     "id": "later",
+     "label": "텍스트 완성 후 별도 작업으로",
+     "effect": "현재 용량 변화 없음, 이후 이미지 입력 지원"
+    },
+    {
+     "id": "add",
+     "label": "지금 포함",
+     "effect": "약 +0.9GB, 이미지 입력 전체 작업 선행 필요"
+    }
+   ]
+  },
+  {
+   "id": "context",
+   "title": "컨텍스트 상한을 어디까지 둘까",
+   "detail": "사용자 결정(2026-12-07): 10만 토큰 부근, 98304(32768×3청크)로 지원. 262144·524288 팩도 서버에 있음.",
+   "recommended": "k96",
+   "options": [
+    {
+     "id": "k96",
+     "label": "98304 (현재)",
+     "effect": "검증 완료"
+    },
+    {
+     "id": "k256",
+     "label": "262144 유지",
+     "effect": "검증 완료, 디코드·메모리 여유 큼"
+    },
+    {
+     "id": "k512",
+     "label": "524288로 확대(검증 통과 시)",
+     "effect": "KV +3GiB, 긴 위치 디코드 느려짐, 팩 빌드 25분"
+    }
+   ]
+  },
+  {
+   "id": "prefill",
+   "title": "청크 prefill을 만들까",
+   "detail": "지금은 prompt 토큰을 하나씩 처리해 32K 약 36분, 128K 약 2.4시간. 토큰 여러 개를 한 번에 처리하는 프로그램을 새로 컴파일해야 하는 큰 작업이며 속도 이득은 아직 측정 전입니다. 접두 캐시로 같은 문서를 재사용하는 용도라면 없어도 됩니다.",
+   "recommended": "build",
+   "options": [
+    {
+     "id": "skip",
+     "label": "만들지 않음",
+     "effect": "짧은 프롬프트 위주면 충분"
+    },
+    {
+     "id": "build",
+     "label": "만든다",
+     "effect": "긴 프롬프트를 쓸 수 있게 됨, 컴파일·검증 작업 큼"
+    }
+   ]
+  }
+ ],
+ "profile": {
+  "note": "실측: 524288 2차 팩(q4pack_512k_f8t, QSA 4청크 구간) 위치 6023, 호출마다 동기화한 값(합 54.0ms, 동기화 없이 실제 53.4ms; 1차 팩은 63.3ms)",
+  "total": 54.0,
+  "rows": [
+   {
+    "name": "QSA 구간 점수(topk 32768)",
+    "calls": 10,
+    "per": 2.52,
+    "ms": 25.2
+   },
+   {
+    "name": "MoE+선형 어텐션 융합",
+    "calls": 40,
+    "per": 0.415,
+    "ms": 16.61
+   },
+   {
+    "name": "풀 어텐션 chunk",
+    "calls": 10,
+    "per": 0.338,
+    "ms": 3.38
+   },
+   {
+    "name": "QSA mask",
+    "calls": 10,
+    "per": 0.275,
+    "ms": 2.75
+   },
+   {
+    "name": "풀 어텐션 pre",
+    "calls": 10,
+    "per": 0.275,
+    "ms": 2.75
+   },
+   {
+    "name": "QSA prep",
+    "calls": 10,
+    "per": 0.264,
+    "ms": 2.64
+   },
+   {
+    "name": "head",
+    "calls": 1,
+    "per": 0.653,
+    "ms": 0.65
+   }
+  ]
+ }
+}

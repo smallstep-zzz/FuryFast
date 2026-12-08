@@ -14,4 +14,4 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools]
 packages = ["furyfast_core"]
 [tool.setuptools.package-data]
-furyfast_core = ["*.json", "*.html", "examples/*.json"]
+furyfast_core = ["*.json", "*.html", "examples/*.json", "ports/*.json"]

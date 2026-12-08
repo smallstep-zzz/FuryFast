@@ -18,8 +18,8 @@ TOOLS = [  # name, summary, needs LLM?
     ("choose_strategy", "pick between Pareto points or propose new strategies", True),
 ]
 HW = json.loads(files(__package__).joinpath("hardware.json").read_text())
-S = dict(rev=0, prog=None, sel=None, meas={}, agents={}, decisions={}, profiles={}, ledger=[], quant=dict(table=None, name=None, settings=None), split=None)
-SAVED = ("rev", "prog", "meas", "decisions", "profiles", "ledger", "quant", "split")
+S = dict(rev=0, port_choices={}, prog=None, sel=None, meas={}, agents={}, decisions={}, profiles={}, ledger=[], quant=dict(table=None, name=None, settings=None), split=None)
+SAVED = ("port_choices", "rev", "prog", "meas", "decisions", "profiles", "ledger", "quant", "split")
 CONTRACT = dict(
     workflow=["get_context(since) 로 변경만 읽기", "claim_experiment() 로 대기 중인 실험 한 개 가져오기", "요청서의 variant·measure·guardrails 대로 NPU 서버에서 실행", "submit_result() 로 결과 반환(컴파일 실패면 log 포함)", "llm_queue() 의 항목만 판단하고, 규칙으로 풀리는 것은 직접 처리하지 않기"],
     rules=["예측·스케줄 값을 측정값으로 보고하지 않는다", "첫 호출은 통계에서 제외", "공유 서버는 FuryFriends(fury run 공유 모드)로 한 번에 하나, 독점 -x 금지", "NPU는 합의된 장치만 쓰고 장치 옵션을 명시해 로그로 확인", "수치 검사 실패 시 기존 유지"],
@@ -102,7 +102,7 @@ def snapshot():
     return dict(schema="furyfast.settings-snapshot.v1", revision=S["rev"],
                 quant=None if q.get("empty") else dict(name=q["name"], settings=q["settings"], plan=q["plan"], exec=q["exec"]),
                 split=None if not S.get("split") else dict(name=S["split"]["name"], plan=S["split"]["plan"]),
-                port_choices=S.get("port_choices", {}))
+                port_choices=S["port_choices"])
 
 
 def set_split_chunks(op, shapes, chunks, extra=None):
@@ -199,6 +199,10 @@ class H(BaseHTTPRequestHandler):
             self._send([e for e in X.STORE.values() if st in (None, e["status"])])
         elif u.path == "/api/ledger":
             self._send(S["ledger"])
+        elif u.path == "/api/ports":   # port records (before / decisions / measurements), shipped as ports/*.json
+            d = files(__package__).joinpath("ports")
+            self._send([dict(json.loads(f.read_text()), choices=S["port_choices"].get(json.loads(f.read_text()).get("id"), {}))
+                        for f in sorted(d.iterdir(), key=lambda f: f.name) if f.name.endswith(".json") and not f.name.startswith(".")])
         elif u.path == "/api/quant":
             self._send(quant_view())
         elif u.path == "/api/program":
@@ -270,6 +274,15 @@ class H(BaseHTTPRequestHandler):
             if "target_gib" not in body and ("card_gib" in body or "reserve_gib" in body):   # "fit one card" follows the card unless a target was set
                 st["target_gib"] = dict(QDEFAULT, **st)["card_gib"] - dict(QDEFAULT, **st)["reserve_gib"]
             S["quant"]["settings"] = st; _bump(); self._send(quant_view())
+        elif self.path == "/api/ports/choose":   # {"port": id, "proposal": id, "option": id}: the person's decision; agents read it from GET /api/ports
+            rec = json.loads(files(__package__).joinpath("ports", re.sub(r"[^\w.-]", "", body["port"]) + ".json").read_text())
+            pr = next((p for p in rec["proposals"] if p["id"] == body["proposal"]), None)
+            if pr is None:
+                raise ValueError("없는 안건")
+            if body["option"] not in [o["id"] for o in pr["options"]]:
+                raise ValueError("없는 선택지")
+            S["port_choices"].setdefault(body["port"], {})[body["proposal"]] = dict(option=body["option"], at=time.time())
+            _bump(); self._send(S["port_choices"][body["port"]])
         elif self.path == "/api/models/download":
             self._send(M.start_download(body["sha"]))
         elif self.path == "/api/experiments/plan":
