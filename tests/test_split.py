@@ -17,7 +17,7 @@ def test_large_attention_gets_query_chunks_under_budget_small_ones_stay_whole():
     (rule,) = plan["rules"]
     assert rule["q_shape"] == SAM_GLOBAL["q_shape"] and rule["split"]["axis"] == "query"
     # 12 x 16384 x 16384 fp32 scores + an equally large mask = 24 GiB -> 32 chunks of 0.75 GiB
-    assert rule["why"]["score_bytes"] == 24 * 2**30 and rule["split"]["chunks"] == 32
+    assert rule["why"]["whole_bytes"] == 24 * 2**30 and rule["split"]["chunks"] == 32
     assert rule["why"]["chunk_bytes"] <= 1 << 30 and rule["why"]["calls"] == 2
 
 
@@ -32,7 +32,7 @@ def test_recorder_sees_attention_inside_a_module_on_meta_tensors():
             return torch.nn.functional.scaled_dot_product_attention(q, k, v)
     q = torch.empty(1, 2, 4096, 8, device="meta")
     calls = S.record_attention(Block(), q, q, q)
-    assert calls == [dict(q_shape=[1, 2, 4096, 8], k_shape=[1, 2, 4096, 8], dtype="float32",
+    assert calls == [dict(op="scaled_dot_product_attention", q_shape=[1, 2, 4096, 8], k_shape=[1, 2, 4096, 8], dtype="float32",
                           mask_shape=None, is_causal=False, dropout_p=0.0)]
     assert torch.nn.functional.scaled_dot_product_attention.__name__ == "scaled_dot_product_attention"
 
@@ -42,3 +42,29 @@ def test_cli_writes_the_plan_file(tmp_path, capsys):
     main(["split-plan", "--calls", str(tmp_path / "calls.json"), "--budget-mib", "1024", "--out", str(tmp_path / "plan.json")])
     assert json.loads((tmp_path / "plan.json").read_text())["rules"][0]["split"]["chunks"] == 32
     assert json.loads(capsys.readouterr().out)["budget_bytes"] == 1 << 30
+
+
+def test_large_linear_and_matmul_get_row_chunks():
+    lin = dict(op="linear", x_shape=[1, 16384, 768], w_shape=[3072, 768], dtype="bfloat16")
+    mm = dict(op="matmul", a_shape=[1, 12, 16384, 64], b_shape=[1, 12, 64, 16384], dtype="bfloat16")
+    small = dict(op="linear", x_shape=[1, 196, 768], w_shape=[768, 768], dtype="bfloat16")
+    plan = S.split_plan([lin, mm, small, lin], budget_bytes=64 << 20)
+    by_op = {r["op"]: r for r in plan["rules"]}
+    assert set(by_op) == {"linear", "matmul"}
+    # 16384 x (768 + 3072) x 4 = 240 MiB -> 4 chunks of 60 MiB
+    assert by_op["linear"]["why"]["whole_bytes"] == 16384 * 3840 * 4
+    assert by_op["linear"]["split"] == dict(axis="rows", chunks=4) and by_op["linear"]["why"]["calls"] == 2
+    assert by_op["matmul"]["why"]["chunk_bytes"] <= 64 << 20
+
+
+def test_recorder_sees_linear_and_matmul_operators():
+    class Block(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.fc = torch.nn.Linear(8, 16)
+        def forward(self, x):
+            return self.fc(x) @ self.fc(x).transpose(-1, -2)
+    calls = S.record_layers(Block().to("meta"), torch.empty(1, 32, 8, device="meta"))
+    assert [c["op"] for c in calls] == ["linear", "linear", "matmul"]
+    assert calls[2]["a_shape"] == [1, 32, 16] and calls[2]["b_shape"] == [1, 16, 32]
+    assert torch.Tensor.__matmul__.__name__ == "__matmul__"
