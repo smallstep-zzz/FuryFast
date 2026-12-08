@@ -37,6 +37,8 @@ def main(argv=None):
     for f in ("allow-4bit", "allow-host", "drop-mtp", "drop-vision", "shipped-only"):
         qp.add_argument("--" + f, choices=("true", "false"))
     qp.add_argument("--full", action="store_true", help="레이어별 단위 전체 출력")
+    sp = sub.add_parser("split-plan", help="큰 어텐션을 질의 묶음으로 나눌 계획(FuryNo5가 캡처 때 적용). 예: furyfast split-plan --calls calls.json --budget-mib 1024 --out split_plan.json")
+    sp.add_argument("--calls", required=True); sp.add_argument("--budget-mib", type=float, default=1024); sp.add_argument("--out")
     pf = sub.add_parser("profile", help="FuryNo5 device-profile JSON 등록"); pf.add_argument("target"); pf.add_argument("file")
     r = sub.add_parser("result", help="실험 결과 제출"); r.add_argument("id"); r.add_argument("--agent", default="cli"); r.add_argument("--tol", default="1e-4")
     r.add_argument("--latency-us", type=float); r.add_argument("--rel-error", type=float); r.add_argument("--compile-failed", action="store_true"); r.add_argument("--log", default="")
@@ -59,6 +61,11 @@ def main(argv=None):
             return call("/api/quant/table", dict(table=json.load(open(a.file)), name=os.path.basename(a.file)))
         return call("/api/quant/table", dict(repo=a.repo))
 
+    if a.cmd == "split-plan":   # offline: reads recorded shapes, needs no server
+        from .split import main as split_main
+        out = split_main(["--calls", a.calls, "--budget-mib", str(a.budget_mib)] + (["--out", a.out] if a.out else []))
+        json.dump(out, sys.stdout, ensure_ascii=False); print()
+        return
     out = {"quant-plan": quant_plan, "quant-table": quant_table, "context": lambda: call("/api/context" + (f"?since={a.since}" if a.since is not None else "")),
            "discover": lambda: call(f"/api/discover?tol={a.tol}"), "llm-queue": lambda: call(f"/api/discover?tol={a.tol}").get("llm_queue"),
            "experiments": lambda: call("/api/experiments" + (f"?status={a.status}" if a.status else "")),
