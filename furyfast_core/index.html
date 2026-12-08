@@ -37,6 +37,7 @@ main[hidden]{display:none}.tabs{display:flex;gap:4px}.tabs button[aria-pressed=t
 .kv{display:grid;grid-template-columns:auto 1fr;gap:2px 10px}.kv dt{color:var(--mute)}.kv dd{margin:0}
 .warnbox{background:#fff3df;border:1px solid var(--warn);border-radius:6px;padding:4px 8px;margin:6px 0;font-size:12px}
 textarea{width:100%;height:9em;font:11px monospace}
+#sbody .sc{padding:0 7px;font-size:12px;line-height:18px;border-radius:3px}#sbody .sc:disabled{opacity:.3;cursor:default}#sbody td:last-child{white-space:nowrap}#sbody td:nth-child(2){white-space:normal;font-size:12px}#sbody .wrap{overflow-x:auto}
 </style>
 <header>
  <h1>FuryFast</h1>
@@ -80,7 +81,9 @@ textarea{width:100%;height:9em;font:11px monospace}
  <section id="minfo" hidden></section></div></main>
 <main id="vQuant" hidden><div class="wide"><section><h2>양자화 계획 <small>목표 메모리에 맞춰 어디를 어떻게 줄일지. CLI·에이전트가 같은 목표를 바꿀 수 있습니다</small></h2>
 <div id="qbody" class="mute">모델 표가 없습니다. 아래에 공개 Hugging Face 저장소 이름을 넣으면 가중치 없이 헤더만 읽습니다.</div>
-<div style="margin-top:8px"><input type="text" id="qrepo" placeholder="Qwen/Qwen4-35B-A3B" size="32"> <button id="qload">표 불러오기</button></div></section></div></main>
+<div style="margin-top:8px"><input type="text" id="qrepo" placeholder="Qwen/Qwen4-35B-A3B" size="32"> <button id="qload">표 불러오기</button></div></section>
+<section><h2>큰 레이어 쪼개기 <small>FuryFast는 계획만 세우고, FuryNo5가 캡처할 때 그대로 행 묶음으로 나눠 컴파일합니다. 결과는 같습니다</small></h2>
+<div id="sbody" class="mute">쪼개기 계획이 없습니다. 에이전트가 record_layers 결과를 POST /api/split으로 올리면 여기 나타납니다.</div></section></div></main>
 <main id="vExp" hidden><div class="wide"><section><h2>실험 <small>발견을 다른 방식으로 바꿔 컴파일·실측하는 요청. Claude Code·Codex 같은 CLI 에이전트가 MCP 또는 furyfast CLI로 가져가 NPU 서버에서 실행하고 결과를 돌려줍니다. 사람이 복사할 필요가 없습니다.</small></h2>
  <details><summary class="mute">에이전트 연결 방법 (한 번만)</summary><pre>pip install -e ".[mcp]"   # furyfast, furyfast-mcp 명령 설치
 claude mcp add furyfast -- furyfast-mcp
@@ -212,7 +215,23 @@ setInterval(async()=>{const c=await j('/api/context');$('agents').textContent=(c
   if(p.empty)return loadExample();$('prog').value=JSON.stringify(p,null,1);$('tol').value=p.requirements?.accuracy?.max_relative_error??1e-4;await refresh()})();
 
 const GIB=2**30,gb=x=>(x/GIB).toFixed(1)+' GiB';let qTimer;
-async function quant(){const r=await j('/api/quant');renderQuant(r)}
+async function quant(){const [r,sp]=await Promise.all([j('/api/quant'),j('/api/split')]);renderQuant(r);renderSplit(sp)}
+function renderSplit(r){if(r.empty)return;const sz=x=>x>=GIB?(x/GIB).toFixed(x<10*GIB?2:1)+' GiB':Math.round(x/2**20)+' MiB';const b=r.budget_bytes,top=Math.max(...r.groups.map(g=>g.whole_bytes)),L=x=>Math.log2(1+x/2**20),W=x=>L(x)/L(top)*100;
+ const cut=r.groups.filter(g=>g.rule&&g.rule.split),calls=r.groups.reduce((n,g)=>n+g.calls,0);
+ const OP={scaled_dot_product_attention:'어텐션',linear:'선형',matmul:'행렬곱',einsum:'einsum',conv2d:'합성곱'};
+ const rows=r.groups.map(g=>{const s=g.rule&&g.rule.split,big=g.whole_bytes>b,col=s?'var(--red,#e21500)':big?'var(--warn,#f0a43a)':'var(--ew,#707070)';
+  const by=g.rule&&g.rule.why.set_by==='person',c=s?s.chunks:1,rows=g.rows,gi=r.groups.indexOf(g);
+  const state=(s?`<span class="tag t-compile">쪼갬 ×${s.chunks} · ${s.axis==='query'?'질의':'행'} 축${by?' · 지정':''}</span>`:by?'<span class="tag">통째 · 지정</span>':big?`<span class="tag t-headroom">못 쪼갬 · ${esc((g.rule&&g.rule.why.left_whole)||'')}</span>`:'<span class="tag">통째</span>')
+   +` <span style="white-space:nowrap"><button class="sc" data-g="${gi}" data-c="${Math.max(1,c/2)}" ${c===1?'disabled':''} title="덜 쪼개기 (묶음 2배 크게)" aria-label="덜 쪼개기">−</button> <button class="sc" data-g="${gi}" data-c="${c*2}" ${g.blocked||rows%(c*2)?'disabled':''} title="${g.blocked?esc(g.blocked):'더 쪼개기 (묶음 절반 크기)'}" aria-label="더 쪼개기">+</button></span>`;
+  return `<tr${s?' style="background:rgba(226,21,0,.10)"':''}><td style="color:${s?'var(--ink,#fff)':'var(--soft,#c8c8c8)'}">${OP[g.op]||esc(g.op)}</td><td class="mute">${g.shapes.map(x=>'<span style="white-space:nowrap">['+x.join(', ')+']</span>').join(' × ')}${g.op==='einsum'?`<div style="font-size:11px">${esc(g.extra.equation)}</div>`:g.op==='conv2d'?`<div style="font-size:11px">stride ${g.extra.stride.join('×')} · pad ${esc(String(g.extra.padding))}${g.extra.groups>1?' · groups '+g.extra.groups:''}</div>`:''}</td><td>×${g.calls}</td>
+  <td style="min-width:150px;width:30%"><div style="position:relative;height:10px;background:var(--line,#d9dde5);border-radius:2px"><i style="position:absolute;left:0;top:0;bottom:0;width:${W(g.whole_bytes)}%;background:${col};border-radius:2px;opacity:${s?.45:1}"></i>${s?`<i style="position:absolute;left:0;top:0;bottom:0;width:${W(g.rule.why.chunk_bytes)}%;background:var(--red,#e21500);border-radius:2px"></i>`:''}<i title="묶음 예산" style="position:absolute;left:${W(b)}%;top:-3px;bottom:-3px;width:2px;background:var(--ink,#fff)"></i></div>
+  <div class="mute" style="font-size:11px;margin-top:3px">${sz(g.whole_bytes)}${s?' → 묶음당 '+sz(g.rule.why.chunk_bytes):''}</div></td><td>${state}</td></tr>`}).join('');
+ $('sbody').className='';$('sbody').innerHTML=`<div class="lead"><span class="name">${esc(r.name)}</span>${cut.length?`<span class="tag t-compile">${cut.reduce((n,g)=>n+g.calls,0)}개 호출을 쪼갬</span>`:'<span class="tag t-replace">쪼갤 레이어 없음</span>'}</div>
+ <div class="stats"><div class="stat"><span>기록한 호출</span><b>${calls}</b></div><div class="stat"><span>모양 종류</span><b>${r.groups.length}</b></div><div class="stat"><span title="미보정 추정값">묶음 예산</span><b>${sz(b)}</b></div></div>
+ <div class="mute" style="display:flex;flex-wrap:wrap;gap:4px 18px;font-size:11px;margin:14px 0 4px"><span><i style="display:inline-block;width:16px;height:9px;background:var(--red,#e21500);border-radius:2px;margin-right:6px;vertical-align:-1px"></i>예산을 넘어 쪼갬 (연한 막대 = 원래, 진한 막대 = 묶음 하나)</span><span><i style="display:inline-block;width:16px;height:9px;background:var(--ew,#707070);border-radius:2px;margin-right:6px;vertical-align:-1px"></i>예산 이하, 통째로</span><span><i style="display:inline-block;width:2px;height:12px;background:var(--ink,#fff);border-radius:2px;margin-right:6px;vertical-align:-1px"></i>묶음 예산</span><span>막대는 로그 눈금</span></div>
+ <table class="qt"><thead><tr><th>연산</th><th>모양</th><th>호출</th><th>컴파일러가 한 번에 다룰 양</th><th>처리</th></tr></thead><tbody>${rows}</tbody></table>
+ <div class="mute" style="margin-top:10px"><span id="serr" class="bad"></span> 바꾼 계획은 <a href="/api/split/plan" download="split_plan.json" style="color:var(--soft,#c8c8c8)">split_plan.json</a>으로 내려받거나 에이전트가 GET /api/split/plan으로 읽어 FuryNo5 캡처에 씁니다. 이미 캡처한 빌드에는 다시 캡처해야 반영됩니다.</div>`;
+ document.querySelectorAll('#sbody .sc').forEach(b=>b.onclick=async()=>{const g=r.groups[+b.dataset.g];const v=await j('/api/split/rule',{method:'POST',body:JSON.stringify({op:g.op,shapes:g.shapes,extra:g.extra,chunks:+b.dataset.c})});if(v.error){$('serr').textContent=v.error;return}renderSplit(v)})}
 function renderQuant(r){const st=r.settings;if(r.empty){$('qbody').innerHTML='<span class="mute">모델 표가 없습니다. 아래에 공개 Hugging Face 저장소 이름을 넣으면 가중치 없이 헤더만 읽습니다.</span>';return}
  const p=r.plan,max=Math.ceil(p.bf16_bytes/GIB);
  const rows=p.roles.map(o=>`<tr><td>${esc(o.role)}</td><td>${gb(o.bf16_bytes)}</td><td>${gb(o.plan_bytes)}</td><td>${Object.entries(o.schemes).map(([k,v])=>k+'×'+v).join(' ')}</td><td class="mute">${esc(o.note||'')}</td></tr>`).join('');

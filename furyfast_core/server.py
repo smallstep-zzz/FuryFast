@@ -8,7 +8,7 @@ from urllib.parse import urlparse, parse_qs
 from .analyze import analyze
 from .discover import discover
 from .ir import IRError
-from . import calibrate as C, experiments as X, models as M, quant as Q
+from . import calibrate as C, experiments as X, models as M, quant as Q, split as SP
 from .optimize import candidates, select
 
 TOOLS = [  # name, summary, needs LLM?
@@ -18,8 +18,8 @@ TOOLS = [  # name, summary, needs LLM?
     ("choose_strategy", "pick between Pareto points or propose new strategies", True),
 ]
 HW = json.loads(files(__package__).joinpath("hardware.json").read_text())
-S = dict(rev=0, prog=None, sel=None, meas={}, agents={}, decisions={}, profiles={}, ledger=[], quant=dict(table=None, name=None, settings=None))
-SAVED = ("rev", "prog", "meas", "decisions", "profiles", "ledger", "quant")
+S = dict(rev=0, prog=None, sel=None, meas={}, agents={}, decisions={}, profiles={}, ledger=[], quant=dict(table=None, name=None, settings=None), split=None)
+SAVED = ("rev", "prog", "meas", "decisions", "profiles", "ledger", "quant", "split")
 CONTRACT = dict(
     workflow=["get_context(since) 로 변경만 읽기", "claim_experiment() 로 대기 중인 실험 한 개 가져오기", "요청서의 variant·measure·guardrails 대로 NPU 서버에서 실행", "submit_result() 로 결과 반환(컴파일 실패면 log 포함)", "llm_queue() 의 항목만 판단하고, 규칙으로 풀리는 것은 직접 처리하지 않기"],
     rules=["예측·스케줄 값을 측정값으로 보고하지 않는다", "첫 호출은 통계에서 제외", "공유 서버는 FuryFriends(fury run 공유 모드)로 한 번에 하나, 독점 -x 금지", "NPU는 합의된 장치만 쓰고 장치 옵션을 명시해 로그로 확인", "수치 검사 실패 시 기존 유지"],
@@ -77,6 +77,52 @@ def quant_view():
     pl = Q.plan(q["table"], st["target_gib"] * GIB, st["allow_4bit"], st["allow_host"], st["drop_mtp"], st["drop_vision"], st["shipped_only"])
     return dict(name=q["name"], settings=st, plan=pl, exec=Q.exec_mode(pl["bf16_bytes"], st["avail_gib"] * GIB),
                 card_target_gib=st["card_gib"] - st["reserve_gib"])
+
+
+def split_view():
+    """Recorded layer calls grouped by call key, largest first, each with its rule from the split plan."""
+    d = S.get("split")
+    if not d:
+        return dict(empty=True)
+    rules = {SP.call_key(r): r for r in d["plan"]["rules"]}
+    groups = {}
+    for c in d["calls"]:
+        c = dict(c, op=c.get("op", SP.SDPA))
+        key = SP.call_key(c)
+        g = groups.setdefault(key, dict(op=c["op"], shapes=[c[n] for n in SP.OPERANDS[c["op"]]],
+                                        extra={n: c[n] for n in SP.EXTRA.get(c["op"], ())}, rows=SP.rows(c),
+                                        blocked=SP._splittable(c), calls=0, whole_bytes=SP.chunk_bytes(c), rule=rules.get(key)))
+        g["calls"] += 1
+    return dict(name=d["name"], budget_bytes=d["plan"]["budget_bytes"], groups=sorted(groups.values(), key=lambda g: -g["whole_bytes"]))
+
+
+def snapshot():
+    """The person's FuryFast settings for reproducing a port: quantization settings and plan, split plan, port choices."""
+    q = quant_view()
+    return dict(schema="furyfast.settings-snapshot.v1", revision=S["rev"],
+                quant=None if q.get("empty") else dict(name=q["name"], settings=q["settings"], plan=q["plan"], exec=q["exec"]),
+                split=None if not S.get("split") else dict(name=S["split"]["name"], plan=S["split"]["plan"]),
+                port_choices=S.get("port_choices", {}))
+
+
+def set_split_chunks(op, shapes, chunks, extra=None):
+    """Override the chunk count of every recorded call with this key; 1 keeps the layer whole."""
+    d = S.get("split")
+    if not d:
+        raise ValueError("쪼개기 계획이 없습니다")
+    if op not in SP.OPERANDS or type(chunks) is not int or chunks < 1:
+        raise ValueError("op는 " + "·".join(SP.OPERANDS) + ", chunks는 1 이상 정수")
+    want = SP.call_key(dict(op=op, **dict(zip(SP.OPERANDS[op], shapes)), **(extra or {})))
+    calls = [dict(c, op=c.get("op", SP.SDPA)) for c in d["calls"]]
+    call = next((c for c in calls if SP.call_key(c) == want), None)
+    if call is None:
+        raise ValueError("기록에 없는 모양")
+    blocked, rows = SP._splittable(call), SP.rows(call)
+    if chunks > 1 and (blocked or rows % chunks):
+        raise ValueError(blocked or f"행 {rows}개는 {chunks}묶음으로 나눠지지 않음")
+    why = dict(whole_bytes=SP.chunk_bytes(call), calls=sum(SP.call_key(c) == want for c in calls), set_by="person")
+    rule = SP.rule_for(call, chunks, why if chunks > 1 else dict(why, left_whole="사람이 통째로 지정"))
+    d["plan"]["rules"] = [r for r in d["plan"]["rules"] if SP.call_key(r) != want] + [rule]
 
 
 def context(since):
@@ -157,6 +203,12 @@ class H(BaseHTTPRequestHandler):
             self._send(quant_view())
         elif u.path == "/api/program":
             self._send(S["prog"] or dict(empty=True))
+        elif u.path == "/api/split":
+            self._send(split_view())
+        elif u.path == "/api/snapshot":   # what the person set here, stored by FuryNo5 in porting_settings.json (FuryLab keeps it)
+            self._send(snapshot())
+        elif u.path == "/api/split/plan":   # the plan file FuryNo5 reads (build_whole(split_plan=...)), with the person's changes
+            self._send(S["split"]["plan"] if S.get("split") else dict(error="no split plan"), 200 if S.get("split") else 404)
         elif u.path == "/api/agent-contract":
             self._send(CONTRACT)
         elif u.path == "/api/analysis" and S["prog"]:
@@ -196,6 +248,18 @@ class H(BaseHTTPRequestHandler):
                     raise ValueError("table은 {이름: {shape, dtype}} 형식")
                 S["quant"] = dict(table=t, name=str(body.get("name", "table")), settings=S["quant"].get("settings"))
             _bump(); self._send(quant_view())
+        elif self.path == "/api/split":   # {"calls": record_layers output, "plan"?: split plan, "budget_mib"?, "name"?}
+            calls = body.get("calls")
+            if not isinstance(calls, list) or not all(isinstance(c, dict) and c.get("op", SP.SDPA) in SP.OPERANDS for c in calls):
+                raise ValueError("calls는 record_layers가 낸 목록")
+            plan = body.get("plan") or SP.split_plan(calls, int(float(body.get("budget_mib", SP.DEFAULT_BUDGET / 2**20)) * 2**20))
+            if plan.get("schema") != SP.SCHEMA:
+                raise ValueError(f"plan schema는 {SP.SCHEMA}")
+            S["split"] = dict(calls=calls, plan=plan, name=str(body.get("name", "model")))
+            _bump(); self._send(split_view())
+        elif self.path == "/api/split/rule":   # {"op", "shapes": [left, right], "chunks": n}: the person's chunk count for one layer shape
+            set_split_chunks(body["op"], body["shapes"], body["chunks"], body.get("extra"))
+            _bump(); self._send(split_view())
         elif self.path == "/api/quant/settings":
             st = dict(S["quant"].get("settings") or {})
             for k, v in body.items():

@@ -102,3 +102,41 @@ def test_shipped_only_uses_fp8_not_int8w():
 def test_setting_is_shared_with_the_server(url):
     post(url, "/api/quant/table", dict(table=T, name="qwen4"))
     assert post(url, "/api/quant/settings", dict(shipped_only=True))["plan"]["options"]["shipped_only"] is True
+
+
+def test_split_plan_is_shown_grouped_largest_first(url):
+    assert json.load(ur.urlopen(url + "/api/split"))["empty"]
+    sam = dict(op="scaled_dot_product_attention", q_shape=[1, 12, 16384, 64], k_shape=[1, 12, 16384, 64], mask_shape=None)
+    lin = dict(op="linear", x_shape=[1, 196, 768], w_shape=[768, 768])
+    v = post(url, "/api/split", dict(calls=[lin, sam, lin, sam], name="usvg"))   # no plan: FuryFast makes one at 1 GiB (no mask: 16 chunks)
+    assert [(g["op"], g["calls"]) for g in v["groups"]] == [("scaled_dot_product_attention", 2), ("linear", 2)]
+    assert v["groups"][0]["rule"]["split"]["chunks"] == 16 and v["groups"][1]["rule"] is None
+    assert json.load(ur.urlopen(url + "/api/split"))["name"] == "usvg"
+    assert "error" in post(url, "/api/split", dict(calls=[dict(op="conv")]))
+
+
+def test_person_can_change_chunks_and_agents_read_the_plan(url):
+    sam = dict(op="scaled_dot_product_attention", q_shape=[1, 12, 16384, 64], k_shape=[1, 12, 16384, 64], mask_shape=None)
+    lin = dict(op="linear", x_shape=[1, 196, 768], w_shape=[768, 768])
+    post(url, "/api/split", dict(calls=[sam, lin], name="usvg"))
+    v = post(url, "/api/split/rule", dict(op=sam["op"], shapes=[sam["q_shape"], sam["k_shape"]], chunks=32))
+    g = v["groups"][0]
+    assert g["rule"]["split"]["chunks"] == 32 and g["rule"]["why"]["set_by"] == "person" and g["rule"]["why"]["chunk_bytes"] == 12 * 512 * 16384 * 4
+    post(url, "/api/split/rule", dict(op="linear", shapes=[lin["x_shape"], lin["w_shape"]], chunks=4))   # under budget, split anyway
+    assert "error" in post(url, "/api/split/rule", dict(op="linear", shapes=[lin["x_shape"], lin["w_shape"]], chunks=3))   # 196 rows
+    plan = json.load(ur.urlopen(url + "/api/split/plan"))
+    assert plan["schema"] == "furyfast.split-plan.v1"
+    assert sorted((r["op"], r["split"]["chunks"]) for r in plan["rules"]) == [("linear", 4), ("scaled_dot_product_attention", 32)]
+    post(url, "/api/split/rule", dict(op="linear", shapes=[lin["x_shape"], lin["w_shape"]], chunks=1))
+    assert [r["split"] for r in json.load(ur.urlopen(url + "/api/split/plan"))["rules"] if r["op"] == "linear"] == [None]
+
+
+def test_snapshot_holds_what_the_person_set(url):
+    post(url, "/api/quant/table", dict(table=T, name="qwen4"))
+    post(url, "/api/quant/settings", dict(avail_gib=80))
+    sam = dict(op="scaled_dot_product_attention", q_shape=[1, 12, 16384, 64], k_shape=[1, 12, 16384, 64], mask_shape=None)
+    post(url, "/api/split", dict(calls=[sam], name="usvg"))
+    post(url, "/api/split/rule", dict(op=sam["op"], shapes=[sam["q_shape"], sam["k_shape"]], chunks=256))
+    s = json.load(ur.urlopen(url + "/api/snapshot"))
+    assert s["schema"] == "furyfast.settings-snapshot.v1" and s["quant"]["settings"]["avail_gib"] == 80
+    assert s["split"]["plan"]["rules"][0]["split"]["chunks"] == 256 and s["split"]["plan"]["rules"][0]["why"]["set_by"] == "person"
