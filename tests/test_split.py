@@ -68,3 +68,27 @@ def test_recorder_sees_linear_and_matmul_operators():
     assert [c["op"] for c in calls] == ["linear", "linear", "matmul"]
     assert calls[2]["a_shape"] == [1, 32, 16] and calls[2]["b_shape"] == [1, 16, 32]
     assert torch.Tensor.__matmul__.__name__ == "__matmul__"
+
+
+def test_einsum_and_conv2d_are_recorded_and_planned():
+    class Net(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.conv = torch.nn.Conv2d(3, 8, 3, stride=1, padding=1)
+            self.rel = torch.nn.Parameter(torch.zeros(16, 16, 8))
+        def forward(self, x):
+            h = self.conv(x).permute(0, 2, 3, 1)                       # b h w c
+            return torch.einsum("bhwc,hkc->bhwk", h, self.rel)
+    calls = S.record_layers(Net().to("meta"), torch.empty(1, 3, 16, 16, device="meta"))
+    conv, ein = calls
+    assert conv["op"] == "conv2d" and conv["stride"] == [1, 1] and conv["padding"] == [1, 1] and conv["groups"] == 1
+    assert ein == dict(op="einsum", equation="bhwc,hkc->bhwk", a_shape=[1, 16, 16, 8], b_shape=[16, 16, 8], dtype="float32")
+    assert S.rows(ein) == 16 and S.rows(conv) == 16                    # output w of einsum (from operand a), conv output height
+    plan = S.split_plan(calls, budget_bytes=1)
+    by_op = {r["op"]: r for r in plan["rules"]}
+    assert by_op["einsum"]["split"]["chunks"] == 16 and by_op["einsum"]["equation"] == "bhwc,hkc->bhwk"
+    assert by_op["conv2d"]["split"]["chunks"] == 16 and by_op["conv2d"]["padding"] == [1, 1]
+    # an index that both operands carry cannot be split, and the reason is kept
+    both = dict(ein, equation="bhwc,hwc->bhw", b_shape=[16, 16, 8])
+    assert S._splittable(both) == "index h is not in exactly one operand"
+    assert S.split_plan([both], 1)["rules"][0]["split"] is None
