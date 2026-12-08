@@ -89,6 +89,10 @@ def test_einsum_and_conv2d_are_recorded_and_planned():
     assert by_op["einsum"]["split"]["chunks"] == 16 and by_op["einsum"]["equation"] == "bhwc,hkc->bhwk"
     assert by_op["conv2d"]["split"]["chunks"] == 16 and by_op["conv2d"]["padding"] == [1, 1]
     # an index that both operands carry cannot be split, and the reason is kept
-    both = dict(ein, equation="bhwc,hwc->bhw", b_shape=[16, 16, 8])
-    assert S._splittable(both) == "index h is not in exactly one operand"
+    # SAM's rel-pos w term: w is in both operands, so the split takes h (only in the first)
+    sam_w = dict(ein, equation="bhwc,wkc->bhwk")
+    assert S._einsum_rows(sam_w) == (0, 1, 1) and S.rows(sam_w) == 16
+    # no output index that only one operand carries: kept whole, with the reason
+    both = dict(ein, equation="hwc,hwc->hw", a_shape=[16, 16, 8], b_shape=[16, 16, 8])
+    assert S._splittable(both) == "no output index is in exactly one operand"
     assert S.split_plan([both], 1)["rules"][0]["split"] is None

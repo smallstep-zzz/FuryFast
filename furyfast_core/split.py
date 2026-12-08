@@ -9,8 +9,8 @@ capture time and rewrites each matching call into row chunks, all exact:
   values and its own mask rows), scored by heads x queries x keys in fp32 (twice with a full mask).
 - linear / matmul: chunks of the left operand's rows (dim -2), each against the whole weight / right
   operand, scored by the rows' input plus output in fp32.
-- einsum (two operands, explicit output): chunks of the output's second-to-last index, taken from the
-  one operand that carries it, scored by both operands plus the output in fp32.
+- einsum (two operands, explicit output): chunks of the output's second-to-last index (or the nearest
+  one before it) that only one operand carries, sliced from that operand, scored by both operands plus the output in fp32.
 - conv2d: chunks of output rows (height); each chunk reads its input rows plus the kernel's overlap,
   scored by those input rows plus the output rows in fp32.
 
@@ -140,11 +140,11 @@ def _einsum_rows(call):
     ins = ins.split(",")
     if len(ins) != 2 or len(out) < 2:
         return "needs two operands and a 2-D output"
-    letter = out[-2]
-    has = [i for i, s in enumerate(ins) if letter in s]
-    if len(has) != 1 or ins[has[0]].count(letter) != 1:
-        return f"index {letter} is not in exactly one operand"
-    return has[0], ins[has[0]].index(letter), len(out) - 2
+    for at in range(len(out) - 2, -1, -1):   # the output's second-to-last index, else the nearest one before it
+        has = [i for i, s in enumerate(ins) if out[at] in s]
+        if len(has) == 1 and ins[has[0]].count(out[at]) == 1:
+            return has[0], ins[has[0]].index(out[at]), at
+    return "no output index is in exactly one operand"
 
 
 def _conv_out(call):
@@ -181,7 +181,7 @@ def chunk_bytes(call, chunks=1):
             size.update(zip(s, shape))
         where = _einsum_rows(call)
         if isinstance(where, tuple):
-            letter = out[-2]
+            letter = out[where[2]]
             size[letter] = -(-size[letter] // chunks)
         terms = list(ins.split(",")) + [out]
         return sum(prod(size.get(c, 1) for c in t) for t in terms) * FP32
