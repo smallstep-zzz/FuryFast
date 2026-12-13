@@ -45,7 +45,7 @@
  "roles": [
   {
    "role": "mtp",
-   "match": "^mtp\\.",
+   "match": "(^|/)mtp\\.",
    "sens": 0.0,
    "drop": true,
    "note": "speculative-decoding head; dropped from NPU residency unless asked (when kept, sens_if_kept applies: quantizing it is NOT free)",
@@ -68,7 +68,7 @@
   },
   {
    "role": "lm_head",
-   "match": "^lm_head",
+   "match": "(^|/)lm_head",
    "sens": 3.0
   },
   {
@@ -105,6 +105,24 @@
    "sens": 10.0,
    "never": true,
    "note": "small mixing weights"
+  },
+  {
+   "role": "modulation",
+   "match": "_mod\\.",
+   "sens": 3.0,
+   "note": "adaLN modulation linears (Qwen-Image DiT img_mod/txt_mod): set scale and shift of every block, so error repeats in all 60 blocks"
+  },
+  {
+   "role": "io_proj",
+   "match": "(^|/)(img_in|txt_in|proj_out|norm_out|time_text_embed)\\.",
+   "sens": 3.0,
+   "note": "model entry, exit and timestep embedding; error reaches every denoising step"
+  },
+  {
+   "role": "mlp",
+   "match": "_mlp\\.|\\.mlp\\.",
+   "sens": 2.0,
+   "note": "feed-forward blocks (DiT img_mlp/txt_mlp and LLM mlp)"
   },
   {
    "role": "dense_other",

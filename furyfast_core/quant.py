@@ -19,7 +19,9 @@ SHIPPED_LADDER = ["bf16", "fp8", "mxfp4"]    # only formats that SDK kernels exi
 
 def classify(name, shape):
     """-> (role, layer or None, rule). Vectors/scalars are never quantized."""
-    layer = re.search(r"layers\.(\d+)\.", name)
+    # Qwen-Image DiT blocks are `transformer_blocks.N.` and its vision tower `blocks.N.`; without these the blocks
+    # collapse into one unit per role and no single layer can be quantized alone.
+    layer = re.search(r"(?:layers|transformer_blocks|blocks)\.(\d+)\.", name)
     for r in RULES["roles"]:
         if re.search(r["match"], name):
             if len(shape) <= 1 and not r.get("drop"):
@@ -33,7 +35,10 @@ def units(table, n_layers=None):
     out = {}
     for name, t in table.items():
         role, layer, rule = classify(name, t["shape"])
-        u = out.setdefault((role, layer), dict(role=role, layer=layer, params=0, fixed_bytes=0, rule=rule, tensors=0))
+        comp = name.split("/", 1)[0] if "/" in name else ""   # component folder: transformer, text_encoder, ...
+        u = out.setdefault((comp, role, layer), dict(component=comp, role=role, layer=layer, params=0, fixed_bytes=0, rule=rule, tensors=0))
+        if u["rule"].get("never") and not rule.get("never"):   # a bias/norm vector came first: the unit's rule is the matrix's
+            u["rule"] = rule
         n = prod(t["shape"])
         if t["dtype"] in ("BF16", "F16", "F32") and not rule.get("never"):
             u["params"] += n
@@ -116,7 +121,7 @@ def plan(table, target_bytes, allow_4bit=False, allow_host=True, drop_mtp=True, 
                 bf16_bytes=sum(u["params"] * 2 + u["fixed_bytes"] for u in us), expected_damage=damage, n_layers=n_layers,
                 options=dict(shipped_only=shipped_only, allow_4bit=allow_4bit, allow_host=allow_host, drop_mtp=drop_mtp, drop_vision=drop_vision),
                 roles=sorted(roles.values(), key=lambda r: -r["bf16_bytes"]),
-                units=[dict(role=u["role"], layer=u["layer"], scheme=state[i], bytes=cur(i)) for i, u in enumerate(us)],
+                units=[dict(component=u["component"], role=u["role"], layer=u["layer"], scheme=state[i], bytes=cur(i)) for i, u in enumerate(us)],
                 basis="estimated: priors from quant_rules.json, not measured error")
 
 
@@ -132,18 +137,40 @@ def table_from_json(path):
     return json.load(open(path))
 
 
+def weight_files(paths, index):
+    """The one set of weight files to count. Repos often ship the same weights twice (fp16 variant, consolidated or
+    all-in-one file): per folder take what the index names, else the standard single file, else every file."""
+    found = [p for p in paths if p.endswith(".safetensors")]
+    if "model_index.json" in paths:   # diffusers: the weights are in the component folders, root files are copies
+        found = [p for p in found if "/" in p]
+    out = []
+    for folder in sorted({p[:p.rfind("/") + 1] for p in found}):
+        files = [p for p in found if p[:p.rfind("/") + 1] == folder]
+        for std in ("model", "diffusion_pytorch_model"):
+            if f"{folder}{std}.safetensors.index.json" in paths:
+                files = sorted({folder + s for s in index(f"{folder}{std}.safetensors.index.json")["weight_map"].values()})
+                break
+            if f"{folder}{std}.safetensors" in files:
+                files = [f"{folder}{std}.safetensors"]
+                break
+        out += sorted(files)
+    return out
+
+
 def fetch_hf_table(repo, revision="main", timeout=60):
-    """Tensor table from the safetensors headers of a public Hugging Face repo (range reads, no weights downloaded)."""
+    """Tensor table from the safetensors headers of a public Hugging Face repo (range reads, no weights downloaded).
+    Reads subfolder layouts too (diffusers: transformer/, text_encoder/); see weight_files. Names are prefixed with their folder ("transformer/x") so same-named tensors in two folders stay apart."""
     base = f"https://huggingface.co/{repo}/resolve/{revision}/"
     get = lambda f, rng=None: urllib.request.urlopen(urllib.request.Request(base + f, headers={"Range": rng} if rng else {}), timeout=timeout).read()
-    try:
-        shards = sorted(set(json.loads(get("model.safetensors.index.json"))["weight_map"].values()))
-    except Exception:
-        shards = ["model.safetensors"]
+    tree = json.loads(urllib.request.urlopen(f"https://huggingface.co/api/models/{repo}/tree/{revision}?recursive=true", timeout=timeout).read())
+    shards = weight_files({x.get("path", "") for x in tree}, lambda f: json.loads(get(f)))
+    if not shards:
+        raise ValueError(f"{repo}: no .safetensors files")
     table = {}
     for s in shards:
+        prefix = s.rsplit("/", 1)[0] + "/" if "/" in s else ""
         n = struct.unpack("<Q", get(s, "bytes=0-7"))[0]
         for k, v in json.loads(get(s, f"bytes=8-{7 + n}")).items():
             if k != "__metadata__":
-                table[k] = dict(shape=v["shape"], dtype=v["dtype"], shard=s)
+                table[prefix + k] = dict(shape=v["shape"], dtype=v["dtype"], shard=s)
     return table
