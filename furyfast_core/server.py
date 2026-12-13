@@ -18,8 +18,8 @@ TOOLS = [  # name, summary, needs LLM?
     ("choose_strategy", "pick between Pareto points or propose new strategies", True),
 ]
 HW = json.loads(files(__package__).joinpath("hardware.json").read_text())
-S = dict(rev=0, port_choices={}, prog=None, sel=None, meas={}, agents={}, decisions={}, profiles={}, ledger=[], quant=dict(table=None, name=None, settings=None), split=None)
-SAVED = ("port_choices", "rev", "prog", "meas", "decisions", "profiles", "ledger", "quant", "split")
+S = dict(rev=0, port_choices={}, prog=None, sel=None, meas={}, agents={}, decisions={}, profiles={}, ledger=[], quant=dict(table=None, name=None, settings=None), split=None, compile=None)
+SAVED = ("port_choices", "rev", "prog", "meas", "decisions", "profiles", "ledger", "quant", "split", "compile")
 CONTRACT = dict(
     workflow=["get_context(since) 로 변경만 읽기", "claim_experiment() 로 대기 중인 실험 한 개 가져오기", "요청서의 variant·measure·guardrails 대로 NPU 서버에서 실행", "submit_result() 로 결과 반환(컴파일 실패면 log 포함)", "llm_queue() 의 항목만 판단하고, 규칙으로 풀리는 것은 직접 처리하지 않기"],
     rules=["예측·스케줄 값을 측정값으로 보고하지 않는다", "첫 호출은 통계에서 제외", "공유 서버는 FuryFriends(fury run 공유 모드)로 한 번에 하나, 독점 -x 금지", "NPU는 합의된 장치만 쓰고 장치 옵션을 명시해 로그로 확인", "수치 검사 실패 시 기존 유지"],
@@ -79,6 +79,44 @@ def quant_view():
                 card_target_gib=st["card_gib"] - st["reserve_gib"])
 
 
+COMPILE_MODES = ("whole", "split_lossless", "split_saving")   # FuryNo5 coarse_adaptive.COMPILE_MODES
+
+
+def compile_view():
+    d = S.get("compile") or {}
+    return dict(mode=d.get("mode") or "whole", chosen=bool(d.get("mode")), part_layers=bool(d.get("part_layers")),
+                preview=d.get("preview"))
+
+
+def set_compile(body):
+    """{"mode": one of COMPILE_MODES} and {"part_layers": bool} from the person, {"preview": {...}} from FuryNo5."""
+    d = dict(S.get("compile") or {})
+    mode, preview, part = body.get("mode"), body.get("preview"), body.get("part_layers")
+    if (mode is None and preview is None and part is None or mode is not None and mode not in COMPILE_MODES
+            or part is not None and not isinstance(part, bool)):
+        raise ValueError("mode는 " + "·".join(COMPILE_MODES) + " 중 하나, part_layers는 true/false")
+    if preview is not None:
+        if not isinstance(preview, dict) or not all(k in COMPILE_MODES and isinstance(v, dict) and all(
+                type(v.get(n)) is int and v[n] >= 0 for n in ("edfs", "boundary_bytes")) for k, v in preview.items()):
+            raise ValueError("preview는 {mode: {edfs, boundary_bytes}}")
+        d["preview"] = preview
+    if mode is not None:
+        d["mode"] = mode
+    if part is not None:
+        d["part_layers"] = part
+    S["compile"] = d
+
+
+def split_plan_file():
+    """The plan FuryNo5 reads; the compile choices travel in it, with no split rules if there is no split plan."""
+    plan = S["split"]["plan"] if S.get("split") else None
+    d = S.get("compile") or {}
+    chosen = {key: d[name] for name, key in (("mode", "compile_mode"), ("part_layers", "part_layers")) if d.get(name)}
+    if not chosen:
+        return plan
+    return dict(plan or dict(schema=SP.SCHEMA, budget_bytes=SP.DEFAULT_BUDGET, rules=[]), **chosen)
+
+
 def split_view():
     """Recorded layer calls grouped by call key, largest first, each with its rule from the split plan."""
     d = S.get("split")
@@ -102,7 +140,7 @@ def snapshot():
     return dict(schema="furyfast.settings-snapshot.v1", revision=S["rev"],
                 quant=None if q.get("empty") else dict(name=q["name"], settings=q["settings"], plan=q["plan"], exec=q["exec"]),
                 split=None if not S.get("split") else dict(name=S["split"]["name"], plan=S["split"]["plan"]),
-                port_choices=S["port_choices"])
+                compile_mode=compile_view()["mode"], port_choices=S["port_choices"])
 
 
 def set_split_chunks(op, shapes, chunks, extra=None):
@@ -209,10 +247,13 @@ class H(BaseHTTPRequestHandler):
             self._send(S["prog"] or dict(empty=True))
         elif u.path == "/api/split":
             self._send(split_view())
+        elif u.path == "/api/compile":
+            self._send(compile_view())
         elif u.path == "/api/snapshot":   # what the person set here, stored by FuryNo5 in porting_settings.json (FuryLab keeps it)
             self._send(snapshot())
         elif u.path == "/api/split/plan":   # the plan file FuryNo5 reads (build_whole(split_plan=...)), with the person's changes
-            self._send(S["split"]["plan"] if S.get("split") else dict(error="no split plan"), 200 if S.get("split") else 404)
+            plan = split_plan_file()
+            self._send(plan or dict(error="no split plan"), 200 if plan else 404)
         elif u.path == "/api/agent-contract":
             self._send(CONTRACT)
         elif u.path == "/api/analysis" and S["prog"]:
@@ -261,6 +302,8 @@ class H(BaseHTTPRequestHandler):
                 raise ValueError(f"plan schema는 {SP.SCHEMA}")
             S["split"] = dict(calls=calls, plan=plan, name=str(body.get("name", "model")))
             _bump(); self._send(split_view())
+        elif self.path == "/api/compile":
+            set_compile(body); _bump(); self._send(compile_view())
         elif self.path == "/api/split/rule":   # {"op", "shapes": [left, right], "chunks": n}: the person's chunk count for one layer shape
             set_split_chunks(body["op"], body["shapes"], body["chunks"], body.get("extra"))
             _bump(); self._send(split_view())

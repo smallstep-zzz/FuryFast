@@ -96,3 +96,11 @@ def test_einsum_and_conv2d_are_recorded_and_planned():
     both = dict(ein, equation="hwc,hwc->hw", a_shape=[16, 16, 8], b_shape=[16, 16, 8])
     assert S._splittable(both) == "no output index is in exactly one operand"
     assert S.split_plan([both], 1)["rules"][0]["split"] is None
+
+
+def test_recorder_takes_attention_operands_passed_by_name():   # diffusers calls it this way
+    class Net(torch.nn.Module):
+        def forward(self, x):
+            return torch.nn.functional.scaled_dot_product_attention(query=x, key=x, value=x)
+    calls = S.record_layers(Net(), torch.empty(1, 2, 4, 8, device="meta"))
+    assert [c["op"] for c in calls] == [S.SDPA]

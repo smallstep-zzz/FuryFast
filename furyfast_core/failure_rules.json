@@ -13,5 +13,13 @@
  {"id": "fp32-strict-conv", "title": "엄격 FP32 convolution 컴파일 거부", "kind": "documented",
   "source": "FuryNo5 docs/CATALOG_L2_FAILURE_REPAIR.md: 'TensorOperation must not have non-tile operations'",
   "signature": "TensorOperation must not have non-tile operations",
-  "fix": "공개 PyTorch 패딩·슬라이스·패치 matmul·재조립으로 대체 (문서의 선택 경로)"}
+  "fix": "공개 PyTorch 패딩·슬라이스·패치 matmul·재조립으로 대체 (문서의 선택 경로)"},
+ {"id": "compile-mem-budget", "title": "컴파일 메모리 예산 초과", "kind": "documented",
+  "source": "Qwen-Image-Edit DiT 1블록, 40GiB 프로세스 트리 한도: linear 6개와 그 뒤 RMSNorm은 따로면 통과, 한 단위면 초과. linear 3072→12288→3072 (8192토큰)도 둘이 합치면 초과",
+  "signature": "compile memory budget exceeded",
+  "fix": "FuryNo5 build_whole(process_memory_limit=...)의 사전 분할(memory_partition)로 단위당 dense 연산 수를 줄임. dense 연산 하나짜리 단위가 초과하면 FuryFast 쪼개기에서 그 층의 budget_mib를 낮춰 행 청크로 나눔"},
+ {"id": "planner-memory-explosion", "title": "컴파일러 계획 거절(memory explosion)", "kind": "documented",
+  "source": "FuryNo5 docs: SDK UnsupportedOpError 안의 memory explosion은 연산 미지원이 아니라 계획 거절",
+  "signature": "memory explosion",
+  "fix": "거절된 영역을 의미 경계에서 분할(FuryNo5). RAM·시간을 늘리기 전에 분할"}
 ]

@@ -62,11 +62,11 @@ def watch_layers(seen):
         return str(t.dtype).removeprefix("torch.")
 
     def sdpa(original):
-        def watched(q, k, v, attn_mask=None, dropout_p=0.0, is_causal=False, **kw):
-            seen.append(dict(op=SDPA, q_shape=_shape(q), k_shape=_shape(k), dtype=dt(q),
+        def watched(query, key, value, attn_mask=None, dropout_p=0.0, is_causal=False, **kw):   # callers pass these by name
+            seen.append(dict(op=SDPA, q_shape=_shape(query), k_shape=_shape(key), dtype=dt(query),
                              mask_shape=None if attn_mask is None else _shape(attn_mask),
                              is_causal=bool(is_causal), dropout_p=float(dropout_p)))
-            return original(q, k, v, attn_mask=attn_mask, dropout_p=dropout_p, is_causal=is_causal, **kw)
+            return original(query, key, value, attn_mask=attn_mask, dropout_p=dropout_p, is_causal=is_causal, **kw)
         return watched
 
     def linear(original):
