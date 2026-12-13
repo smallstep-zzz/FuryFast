@@ -140,3 +140,31 @@ def test_snapshot_holds_what_the_person_set(url):
     s = json.load(ur.urlopen(url + "/api/snapshot"))
     assert s["schema"] == "furyfast.settings-snapshot.v1" and s["quant"]["settings"]["avail_gib"] == 80
     assert s["split"]["plan"]["rules"][0]["split"]["chunks"] == 256 and s["split"]["plan"]["rules"][0]["why"]["set_by"] == "person"
+
+
+def test_qwen_image_layers_and_components_stay_apart():
+    cases = {
+        "transformer/transformer_blocks.7.attn.to_q.weight": ("attn_proj", 7),
+        "transformer/transformer_blocks.7.img_mlp.net.2.weight": ("mlp", 7),
+        "transformer/transformer_blocks.7.txt_mod.1.weight": ("modulation", 7),
+        "transformer/img_in.weight": ("io_proj", None),
+        "transformer/norm_out.linear.weight": ("io_proj", None),
+        "text_encoder/model.layers.3.mlp.up_proj.weight": ("mlp", 3),
+        "text_encoder/model.layers.3.self_attn.q_proj.weight": ("attn_proj", 3),
+        "text_encoder/visual.blocks.5.mlp.gate_proj.weight": ("vision", 5),
+        "text_encoder/lm_head.weight": ("lm_head", None),
+    }
+    for name, want in cases.items():
+        assert Q.classify(name, [4096, 4096])[:2] == want, name
+    us, _ = Q.units({n: dict(shape=[8, 8], dtype="BF16") for n in
+                     ("transformer/blocks.0.attn.to_q.weight", "text_encoder/blocks.0.attn.to_q.weight")})
+    assert {u["component"] for u in us} == {"transformer", "text_encoder"}
+
+
+def test_weight_files_counts_each_weight_once():
+    index = lambda f: dict(weight_map=dict(a="model-1.safetensors", b="model-2.safetensors"))
+    assert Q.weight_files({"model.safetensors.index.json", "model-1.safetensors", "model-2.safetensors",
+                           "consolidated.safetensors"}, index) == ["model-1.safetensors", "model-2.safetensors"]
+    assert Q.weight_files({"model_index.json", "all_in_one.safetensors", "vae/diffusion_pytorch_model.safetensors",
+                           "vae/diffusion_pytorch_model.fp16.safetensors"}, index) == ["vae/diffusion_pytorch_model.safetensors"]
+    assert Q.weight_files({"a.safetensors", "b.safetensors", "README.md"}, index) == ["a.safetensors", "b.safetensors"]

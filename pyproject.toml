@@ -1,6 +1,6 @@
 [project]
 name = "furyfast-core"
-version = "0.2.0"
+version = "0.3.0"
 description = "FuryFast core: discovery-first optimization workspace with an agent (MCP/CLI) interface"
 requires-python = ">=3.10"
 [project.optional-dependencies]
